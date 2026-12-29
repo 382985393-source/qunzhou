@@ -1,3 +1,11 @@
+# 0.5.1 · Retry and delivery checks · Prerelease
+
+- Read the receipt after a lost response. Changed goals, projects or execution settings can no longer reuse an earlier result.
+- Stale tabs cannot reintegrate, rerun, archive or deliver over newer records. An old stop cannot cancel a new attempt.
+- Unsaved acceptance edits survive in-page navigation and temporarily block delivery and report export. Reports check for newer records before download.
+- Creating a local branch verifies the base and protects existing target refs in a single Git transaction. Reloading a project keeps its remembered test mode.
+- Stop and back up before upgrading. Reuse the prior data directory and refresh open tabs. Check **Tasks** for older receipts that lack input verification.
+
 # 0.5.0 · First public preview
 
 - **Needs my input** groups failures, blocked work, choices, review and delivery by project. Earlier revisions no longer generate duplicate reminders during a fix or after delivery.

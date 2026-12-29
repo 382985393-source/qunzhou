@@ -131,8 +131,9 @@ export async function publishLocal(root:string,repo:string,head:string,sha:strin
   check(/^(qunzhou\/[a-z0-9-]+)$/.test(branch),'分支名称无效。')
   const ref='refs/heads/'+branch
   check((await raw(root,['show-ref','--verify','--quiet',ref])).code===1,'目标分支已存在。')
-  // Import objects only. The final update is create-only, even in a race.
+  // Import objects only. Verify the base and create the target in one ref transaction.
   await git(root,['fetch','--no-tags','--no-write-fetch-head','--no-recurse-submodules','--',repo,sha],
     '读取候选提交失败，未切换分支。')
-  await git(root,['update-ref',ref,sha,'0'.repeat(40)],'同名分支已存在，未覆盖。')
+  await git(root,['update-ref','--stdin'],'创建分支未完成，请核对当前提交与同名分支。',
+    'verify HEAD '+head+'\ncreate '+ref+' '+sha+'\n')
 }

@@ -4,6 +4,7 @@ import { board, capacity, pending, stateOf, taskHelp, retryOptions, reportPanel,
 import { versions, comparison, startPair, loadComparison } from './compare.js'
 import { commandForm, journey, leadEntry, needsDecision, question, reviewBox, reviewReport } from './command.js'
 import { confirmFix, followPanel, sourceLink, toolsPanel } from './assist.js'
+import { editNotice, recordEdit, savedEdit, guardEdits, updateEdits, discardEdits } from './checks.js'
 import { decisionList, tasksDue, requirements, complete, acceptanceReport, identity, evidenceView, renderScreens, markScreen } from './actions.js'
 let checkingTools=false,toolResult,connectionProject='',connectionEngine=''
 let lane='all', query='', pair=null,planningProject=''
@@ -179,7 +180,7 @@ function detail(){
     <div class="detailTools row">${!pair&&versions(b).length>1?btn('pairView',L("版本对比","Compare"),'compare'):''}
     ${b.busy&&!b.candidate?.creating&&b.controlKey&&(active(b)||b.held||b.autoPending||b.candidate?.review?.status==='queued')?btn('groupPause',b.held?L('继续本组','Resume group'):L('暂停后续','Pause group'),b.held?'play':'pause'):''}
     ${b.busy&&!b.candidate?.creating?btn('cancelAll',L("全部停止","Stop all"),'stop','danger'):!b.archived&&!b.busy?btn('archive',L("归档","Archive"),'archive','mutebtn'):''}
-    </div></div>${!side?journey(b):''}${side||`<div class="workspace">${sidebar(b)}${inspector(b)}</div>`}`
+    </div></div>${editNotice()}${!side?journey(b):''}${side||`<div class="workspace">${sidebar(b)}${inspector(b)}</div>`}`
 }
 async function showDiff(serial){
   if(!$('#diff'))return
@@ -265,6 +266,7 @@ function render(){
   const body=({detail,add:addProject,new:editor,links,inbox:inboxPage})[route.name] || list
   $('#app').innerHTML=rail()+`<main>${top()}<div class="canvas">${data.paused?L("<div class=\"warning\">已暂停派发。正在执行的任务会继续运行。</div>","<div class=\"warning\">Queue paused. Running tasks will finish.</div>"):''}${body()}</div></main>`
   if(planning&&route.name==='new')for(const field of $$('.formlayout input,.formlayout select,.formlayout textarea'))field.disabled=true
+  if(route.name==='detail')updateEdits(batch(),true)
   if($('#filter'))applyFilter()
   if($('[data-screen]'))void renderScreens(batch())
   if($('#pairDiff'))void loadComparison(batch(),pair,$('#pairDiff'))
@@ -321,8 +323,18 @@ function collect(){
     after:$$(`[data-dep="${i}"]:checked`).map(n=>+n.value)}))
 }
 async function mutate(op,x={}){
-  const r=await api(op,x)
-  await load(true);return r
+  try{
+    const result=await api(op,x)
+    await load(true)
+    return result
+  }catch(error){
+    if(op!=='start'||error instanceof UiError)throw error
+    // A lost response might follow a successful dispatch. Only look up the receipt.
+    const receipt=await api('receipt',x)
+    if(!receipt.id)throw error
+    await load(true)
+    return receipt
+  }
 }
 function chooseTask(index){
   focus=index;attempt=undefined;tab='diff';render()
@@ -356,6 +368,18 @@ async function act(el,event){
   const {do:op,id,i,key}=el.dataset
   const b=batch(), d=draft, ctx={id:b?.id,index:focus}
   collect()
+  guardEdits(b,op)
+  if(op==='findEdit'){
+    pair=null;focus='candidate';attempt=undefined;tab='proof';render()
+    return $('.pendingRow select')?.focus()
+  }
+  if(op==='discardEdits'){
+    if(discardEdits(b))render()
+    return
+  }
+  if((op==='retry'||op==='integrate'||op==='feedback'&&b.scenario&&b.scenario!=='recovery')&&
+    (b.candidate?.preview||Object.keys(b.candidate?.evidence||{}).length||b.candidate?.followId)&&
+    !confirm(L('此操作会替换当前候选并清除它的验收记录与返工关联。继续？','This replaces the candidate and clears its acceptance records and revision link. Continue?')))return
   if(op==='extract'){
     const lines=d.goal.split(/[\r\n。！？]+/).map(t=>t.trim()).filter(Boolean)
     requireValue(lines.length&&lines.length<=12&&lines.every(v=>v.length<=240),L('请分行填写最多 12 条验收条件，每条不超过 240 字。','Use up to 12 lines, 240 characters each.'))
@@ -383,11 +407,16 @@ async function act(el,event){
     requireValue(type==='clear'||note,L('请填写可核实的验收说明。','Enter a test name or observation.'))
     if(type==='clear'&&!confirm(L('清除这条验收记录？','Clear this check?')))return
     const keep=$$('#pagePath,#selector,#visualNote').map(el=>[el.id,el.value])
-    const remaining=[...$$('.proofFields select')].filter(s=>s.id!=='etype'+i).map(s=>[s.id,s.value,s.nextElementSibling.value])
-    await mutate(op,{...identity(b),index:+i,type,note,confirm:true})
+    const submitted={type,note:$('#enote'+i).value}
+    try{
+      const result=await mutate(op,{...identity(b),index:+i,type,note,confirm:true})
+      savedEdit(b,i,submitted,result)
+    }catch(error){
+      if(batch()?.id===b.id)try{await load(true);render()}catch{}
+      throw error
+    }
     if(batch()?.id===b.id&&tab==='proof'){
       render()
-      for(const [id,value,txt] of remaining){const s=$('#'+id);if(s){s.value=value;s.nextElementSibling.value=txt}}
       for(const [id,value] of keep){const el=$('#'+id);if(el)el.value=value}
       $('.panelbody').scrollTop=top
     }
@@ -396,16 +425,11 @@ async function act(el,event){
   }
   if(op==='preview'){
     if(!confirm(L('在隔离浏览器中对比两版静态页面，截图仅保存在本机。原有页面验收将失效。继续？','Compare static pages in an isolated browser? Images stay local and prior screenshot evidence will expire.')))return
-    const fields=$$('.proofFields select').map(s=>[s.id,s.value,s.nextElementSibling.value])
     el.textContent=L('正在生成…','Capturing…')
     try{await mutate(op,{...identity(b),path:$('#pagePath').value.trim(),selector:$('#selector').value.trim(),confirm:true})}
     finally{el.textContent=L('生成对比','Compare pages')}
     if(batch()?.id!==b.id||tab!=='proof')return
     render()
-    for(const [id,value,txt] of fields){
-      const s=$('#'+id)
-      if(s&&value!=='screen'){s.value=value;s.nextElementSibling.value=txt}
-    }
     return $('.previews')?.scrollIntoView({block:'nearest'})
   }
   if(op==='markScreen')return markScreen(b,el,event)
@@ -497,7 +521,19 @@ async function act(el,event){
     if(target){target.classList.add('linked');target.scrollIntoView({block:'center'})}
     return
   }
-  if(op==='summary')return summary(b)
+  if(op==='summary'){
+    const current=await api('view')
+    if(batch()?.id!==b.id||focus!=='candidate')return
+    guardEdits(b,op)
+    const fresh=current.batches.find(v=>v.id===b.id)
+    if(fresh?.changeKey!==b.changeKey||fresh.candidate?.remote?.at!==b.candidate.remote?.at||
+      fresh.candidate?.remote?.offline!==b.candidate.remote?.offline){
+      await load(true)
+      render()
+      throw new UiError(L('记录有更新，请核对后重新导出。','Records changed. Review the update before exporting.'))
+    }
+    return summary(fresh)
+  }
   if(op==='line'){
     tab='note';render();$('#note').value='['+el.dataset.ref+'] ';return $('#note').focus()
   }
@@ -580,20 +616,20 @@ async function act(el,event){
   }
   if(op==='pause')await mutate('pause',{paused:!data.paused})
   if(op==='archive'){
-    await mutate('archive',{id:b.id,archived:!b.archived})
+    await mutate('archive',{id:b.id,archived:!b.archived,changeKey:b.changeKey})
     return go(b.archived?'list':'archive')
   }
-  if(op==='cancel'||op==='cancelAll')await mutate('cancel',op==='cancel'?ctx:{id:b.id})
+  if(op==='cancel'||op==='cancelAll')await mutate('cancel',{id:b.id,index:op==='cancel'?focus:undefined,controlKey:b.controlKey})
   if(op==='integrate'){
     if(b.flow.stopped && !confirm(L('有未通过或未完成的任务。本次只合并已选改动，继续吗？','Some tasks did not finish or pass. Merge only the selected changes?')))return
-    await mutate('integrate',{id:b.id,prior:b.candidate?.key,versions:b.tasks.map(t=>t.rev?.sha||'-').join(','),selected:[...selection].sort((a,b)=>a-b)})
+    await mutate('integrate',{id:b.id,changeKey:b.changeKey,selected:[...selection].sort((a,b)=>a-b)})
     focus='candidate';attempt=undefined;tab='diff'
   }
   if(op==='deliver'){
     const c=b.candidate,p=project(b.project)
     requireValue(matchesSelection(c),L("选择已变化，请先重新合并。","Your selection changed. Merge and test again."))
     if(!confirm(L("已审查 ","Reviewed ")+c.rev.sha.slice(0,8)+L(" 的改动？将在「","? Create a local branch in “")+p.name+L("」新建本地分支，不切换、不推送。","” without switching branches or pushing?")))return
-    const result=await mutate('deliver',{...identity(b),confirm:true})
+    const result=await mutate('deliver',{...identity(b),changeKey:b.changeKey,confirm:true})
     notify(L("已创建 ","Created ")+result.branch)
   }
   if(op==='feedback' && (!b.scenario||b.scenario==='recovery')){
@@ -607,7 +643,7 @@ async function act(el,event){
     const chain=[engines[engine],...resume.map(n=>engines[b.tasks[n].engine])].join(' → ')
     const extra=resume.length?L('通过后续跑 ','Resume after success ')+numbers(resume)+'\n':''
     if(!b.scenario && !confirm(extra+chain+'\n'+L('将调用编程工具，可能消耗订阅额度。继续？','This may use your subscription. Continue?')))return
-    await mutate('retry',{...ctx,attempt:t.attempt,engine,resume,auto:!!$('#retryAuto')?.checked,
+    await mutate('retry',{...ctx,changeKey:b.changeKey,attempt:t.attempt,engine,resume,auto:!!$('#retryAuto')?.checked,
       feedback:$('#note')?.value.trim()||t.notes.at(-1),confirm:true})
     attempt=undefined;tab='diff'
   }
@@ -640,6 +676,7 @@ document.addEventListener('click',async e=>{
 })
 document.addEventListener('change',e=>{
   const el=e.target
+  if(route.name==='detail')recordEdit(batch(),el)
   if(el.id==='actionProject')return go('actions/'+el.value)
   if(el.id==='remoteProject'||el.id==='remoteEngine'){
     connectionProject=$('#remoteProject').value
@@ -660,6 +697,7 @@ document.addEventListener('change',e=>{
     if(deliver){deliver.disabled=!matchesSelection(b.candidate);deliver.title=deliver.disabled?L("选择已变化，请先重新合并","Your selection changed. Merge and test again."):''}
     if(integrate){integrate.disabled=!selection.size;integrate.innerHTML=icon('merge')+(b.candidate?L("重新合并","Merge again"):L("试合并","Merge"))+L("并复测 · "," & test · ")+selection.size}
   }
+  if(el.matches('[data-choose]'))updateEdits(batch())
   if(el.id==='version'){attempt=+el.value;tab='diff';render()}
   if(route.name==='new'&&draft.lead&&['leadMax','leadFix','leadReview','engine','limit'].includes(el.id)){
     collect();draft.confirm=false
@@ -680,6 +718,7 @@ function applyFilter(){
   $('#nomatch').hidden=!!$('[data-search]:not([hidden])')
 }
 document.addEventListener('input',e=>{
+  if(route.name==='detail')recordEdit(batch(),e.target)
   if(e.target.id!=='filter')return
   query=e.target.value;applyFilter()
 })

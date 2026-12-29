@@ -24,7 +24,7 @@ export type Batch={criteria?:string[],usage?:{runs:number,ms:number},originDraft
   test:TestMode,limit:number,scenario?:Scenario,tasks:Task[],events:{at:number,msg:string}[], candidate?:Candidate,
   source?:{id:string,sha:string},preparing?:boolean,archived?:boolean,held?:boolean,controlKey?:string,command?:Command,autoPending?:boolean,englishExample?:boolean}
 export type Draft={lead?:boolean,pair?:string,id:string,text:string,time:number,project?:string}
-export type Model={projects:Project[],batches:Batch[],drafts:Draft[],seen:string[],receipts:Record<string,string>}
+export type Model={projects:Project[],batches:Batch[],drafts:Draft[],seen:string[],receipts:Record<string,string>,requestHashes?:Record<string,string>}
 export class Store {
   db:DatabaseSync
   state:Model

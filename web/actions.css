@@ -34,6 +34,11 @@
 .checks>section{display:grid;gap:10px;min-width:0}
 .checks .proofRow{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;padding-bottom:15px;border-bottom:1px solid var(--line)}
 .proofRow>strong{max-width:100%}
+.pendingProof{display:flex;align-items:center;gap:8px;flex-wrap:wrap;overflow-wrap:anywhere}
+.pendingProof strong{margin-right:auto}
+.pendingProof .staleText:not(:empty){white-space:pre-wrap;flex-basis:100%}
+.proofRow.pendingRow>span{color:#8a5115;font-weight:650}
+.proofRow.pendingRow .proofFields button{background:#077a67;color:white;border-color:#077a67}
 .proofRow p,.proofFields{width:100%}
 .proofFields{display:grid;grid-template-columns:minmax(110px,1fr) minmax(130px,2fr) auto;gap:8px;min-width:0}
 .proofFields select,.checks>section input{min-width:0;width:100%}

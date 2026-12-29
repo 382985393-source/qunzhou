@@ -1,6 +1,6 @@
 # Qunzhou · 群舟
 
-[简体中文](README.md) · [Release notes](CHANGELOG.en.md) · 0.5.0 prerelease · [MIT](LICENSE)
+[简体中文](README.md) · [Release notes](CHANGELOG.en.md) · 0.5.1 prerelease · [MIT](LICENSE)
 
 Qunzhou is a local multi-agent coding workbench. Run Codex CLI and Claude Code in separate Git worktrees or import committed local branches. Review changes, locate failed tests and compare revisions. Retest selected changes in a fresh worktree before creating a local branch.
 
@@ -17,6 +17,12 @@ The [English](http://127.0.0.1:18766/?lang=en) and [Chinese](http://127.0.0.1:18
 3. Choose **Use goal lines** to populate editable acceptance criteria. Use up to 12 lines of 240 characters each. Include typical, boundary and failure cases. Criteria accompany planning, execution and review.
 4. Open **Acceptance** on the merged candidate. Choose test evidence, page evidence, a manual pass or a failure, record an observation and save each row. Test evidence requires a passing retest with counted passes. Page evidence requires a comparison for this revision. Verify relevance yourself. Missing or failed criteria block branch creation. Check again after reintegration or a revision.
 5. The report includes observations, page checks, the latest remote status and tool launch attempts with cumulative time for this group. Concurrent durations add up. Attempts do not measure cost. Check text and paths before sharing.
+
+### Lost responses and multiple tabs
+
+- If the dispatch reply is lost, Qunzhou checks the local receipt once against the original input. This lookup cannot start a tool. If the outcome remains uncertain, check **Tasks** before resubmitting, especially during planning. Opening a new form generates a new request ID.
+- Editing an outcome or observation marks it **Unsaved**. Changes survive switching views within the page. Save or discard them before delivery, report export or candidate replacement. Unsaved text lives in the current page’s memory. Save before reloading, switching language or closing the page. Other windows see saved records only.
+- Changes in another tab can invalidate older actions. Copy any unsaved text you need before discarding stale edits, then review the current version. Reports are checked again before export. Reload tabs left open across an upgrade.
 
 ### Try web review
 

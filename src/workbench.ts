@@ -3,6 +3,7 @@ import { github,pullStatus } from './connectors.ts'
 import { acceptanceDone, decisions, relationships } from './decisions.ts'
 import { criteria, evidence, withCriteria, preflight } from './acceptance.ts'
 import { checkTools } from './health.ts'
+import { createHash } from 'node:crypto'
 import { join, basename } from 'node:path'
 import { existsSync } from 'node:fs'
 import { check, input, locate, ask, safeError, verify, type TestMode } from './process.ts'
@@ -16,6 +17,22 @@ import { settings, canRepair, checkRepair, repairHint, reviewAllowed, reviewInpu
   findings, sampleReview, reviewNeedsDecision, type Command, type Review } from './command.ts'
 
 type Fields=Record<string,any>
+
+// Treat a repeated dispatch as a retry only if all execution inputs still match.
+// An explicit field order also handles object keys reordered across a reconnect.
+const hash=(value:string)=>createHash('sha256').update(value).digest('hex')
+const requestHash=(x:Fields)=>hash(JSON.stringify(x,[
+  'scenario','project','head','goal','items','text','engine','after','draft','refs','command',
+  'max','repair','cross','criteria','remember','limit','test','confirm','trust','auto'
+]))
+function changeKey(b:Batch){
+  const c=b.candidate,r=c?.review
+  return hash(JSON.stringify([b.id,b.controlKey,b.archived,b.held,c?.key,c?.stage,c?.rev?.sha,c?.branch,
+    c?.evidenceKey,c?.followId,r?.key,r?.status,r?.accepted,b.tasks.map(t=>[t.attempt,t.stage,t.rev?.sha])]))
+}
+function assertCurrent(b:Batch,x:Fields){
+  check(x.changeKey===changeKey(b),'任务或验收记录已变化，请刷新后再操作。')
+}
 
 // Ancestor patches are part of their descendants. Only warn about files
 // still shared by independently selectable results.
@@ -53,7 +70,7 @@ export class Workbench {
       let candidate=b.candidate
       const r=candidate?.remote
       if(candidate&&r&&r.binding!==github(this.project(b.project))?.binding)candidate={...candidate,remote:{...r,offline:true}}
-      return {...b,candidate,flow:flow(b),overlap:competingFiles(b),busy:busy(b)}
+      return {...b,candidate,changeKey:changeKey(b),flow:flow(b),overlap:competingFiles(b),busy:busy(b)}
     })
     const {rows,hidden,broken}=decisions(batches,b=>(b as typeof batches[number]).overlap.length>0)
     return {actions:rows,preview:previewEnabled(),github:this.state.projects.find(p=>github(p))?.id,
@@ -89,7 +106,7 @@ export class Workbench {
     if(old) Object.assign(old,p)
     else this.state.projects.unshift(p)
     this.store.save()
-    return p
+    return old||p
   }
   async invokeMeasured(usage:NonNullable<Batch['usage']>|undefined,...args:Parameters<typeof ask>){
     const start=Date.now()
@@ -121,10 +138,17 @@ export class Workbench {
       return {items,head}
     } finally {this.controllers.delete(key);this.store.tick++;this.pump()}
   }
-  async start(x:Fields,en=false,allowed?:()=>boolean){
+  receipt(x:Fields){
     const nonce=input(x.nonce,64,'本次派发标识')
     check(/^[a-z0-9-]{12,64}$/.test(nonce),'无效的派发标识。')
-    if(Object.hasOwn(this.state.receipts,nonce)) return {id:this.state.receipts[nonce]}
+    if(!Object.hasOwn(this.state.receipts,nonce))return
+    check(this.state.requestHashes?.[nonce]===requestHash(x),'提交内容有变化或无法核实，请先在任务台核对原任务。')
+    return {id:this.state.receipts[nonce]}
+  }
+  async start(x:Fields,en=false,allowed?:()=>boolean){
+    const receipt=this.receipt(x)
+    if(receipt)return receipt
+    const nonce=x.nonce.trim(),signature=requestHash(x)
     check(!this.pending.has(nonce),'正在派发，请稍候。')
     const draftKey=x.draft?'working-draft-'+input(x.draft,64,'任务'):undefined
     check(!draftKey||!this.pending.has(draftKey),'正在派发，请稍候。')
@@ -205,11 +229,14 @@ export class Workbench {
       if(en)b.englishExample=true
       this.state.batches.unshift(b)
       this.state.receipts[nonce]=b.id
+      const hashes=this.state.requestHashes??={}
+      hashes[nonce]=signature
       if(x.draft) this.state.drafts=this.state.drafts.filter(d=>d.id!==x.draft)
       try{this.store.log(b,'已锁定基线 '+head.slice(0,8))}
       catch(e){
         this.state.batches.shift()
         delete this.state.receipts[nonce]
+        delete hashes[nonce]
         this.state.drafts=before.drafts
         p.head=before.head;p.branch=before.branch;p.test=before.test
         throw e
@@ -534,9 +561,9 @@ export class Workbench {
       '请选择可用的修复工具。')
     const reviewer=review?.engine
     const note=x.note?privateText(x.note,1600,'修改意见'):''
-    const token='follow-'+prior.id
-    check(!this.pending.has(token),'正在派发，请稍候。')
-    this.pending.add(token)
+    const pendingFollowId='follow-'+prior.id
+    check(!this.pending.has(pendingFollowId),'正在派发，请稍候。')
+    this.pending.add(pendingFollowId)
     try{
       const p=this.project(prior.project)
       const current=await inspect(p.root)
@@ -570,7 +597,7 @@ export class Workbench {
       }
       void this.prepare(b,current.root)
       return {id:b.id}
-    }finally{this.pending.delete(token)}
+    }finally{this.pending.delete(pendingFollowId)}
   }
   async deliver(x:Fields){
     const b=this.batch(x.id), c=b.candidate
@@ -685,7 +712,7 @@ export class Workbench {
         const before={evidence:c?.evidence,evidenceKey:c?.evidenceKey}
         evidence(b,x)
         try{this.store.save()}catch(e){Object.assign(c!,before);throw e}
-        return
+        return {evidenceKey:c!.evidenceKey}
       }
       case 'checkTools':{
         check(!this.pending.has('check-tools'),'工具检查正在进行，请稍候。')
@@ -706,29 +733,39 @@ export class Workbench {
       case 'project':return await this.add(x.root)
       case 'plan':return await this.plan(x,en)
       case 'stopPlan':this.controllers.get('plan-'+this.project(x.project).id)?.abort();return
+      case 'receipt':return this.receipt(x)??{}
       case 'start':return await this.start(x,en)
       case 'control':return this.control(x)
       case 'follow':return await this.follow(x,en)
       case 'review':return this.review(x)
       case 'acceptReview':return this.acceptReview(x)
-      case 'cancel':return this.cancel(x)
+      case 'cancel':{
+        const b=this.batch(x.id)
+        check(busy(b)&&!b.candidate?.creating&&b.controlKey===x.controlKey,'任务组已变化，请刷新后重试。')
+        return this.cancel(x)
+      }
       case 'retry':{
         const b=this.batch(x.id)
         check((await inspect(this.project(b.project).root)).head===b.head,'原仓库基线已变动，请基于新提交重新运行。')
+        assertCurrent(b,x)
         return this.retry(x)
       }
       case 'integrate':{
         const b=this.batch(x.id)
-        if(x.versions!==undefined)check(x.prior===b.candidate?.key&&x.versions===b.tasks.map(t=>t.rev?.sha||'-').join(','),'当前结果已变，请重新打开合并审查。')
+        assertCurrent(b,x)
         return this.integrate(x)
       }
-      case 'deliver':return await this.deliver(x)
+      case 'deliver':{
+        assertCurrent(this.batch(x.id),x)
+        return await this.deliver(x)
+      }
       case 'diff':return await this.diff(x)
       case 'compare':return await this.compare(x)
       case 'dismiss':this.state.drafts=this.state.drafts.filter(d=>d.id!==x.id);this.store.save();return
       case 'pause':this.paused=x.paused===true;this.store.save();this.pump();return
       case 'archive':{
         const b=this.batch(x.id)
+        assertCurrent(b,x)
         check(!busy(b),'运行中不能归档。')
         b.archived=x.archived===true;this.store.save();return
       }
