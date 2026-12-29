@@ -1,8 +1,16 @@
 # Qunzhou · 群舟
 
-[简体中文](README.md) · [Release notes](CHANGELOG.en.md) · 0.5.1 prerelease · [MIT](LICENSE)
+[简体中文](README.md) · [Release notes](CHANGELOG.en.md) · 0.5.2 prerelease · [Community License 1.0](LICENSE)
 
 Qunzhou is a local multi-agent coding workbench. Run Codex CLI and Claude Code in separate Git worktrees or import committed local branches. Review changes, locate failed tests and compare revisions. Retest selected changes in a fresh worktree before creating a local branch.
+
+## License and attribution
+
+**v0.5.2 · Source available** · [Community License 1.0](LICENSE) · [Attribution and prior MIT notice](NOTICE.md)
+
+Personal use, learning, modification, internal business use and free sharing are free of charge. Paid resale, rebranding for sale, bundling with a paid product and paid SaaS require a separate written commercial license. Optional official services may cost extra. Use this repository’s Issues to request a private contact channel. Do not post sensitive information.
+
+See Connections and the mobile review footer for attribution. Modified versions must retain the original name, visible copyright credit, license and notices, describe changes and be labeled unofficial. Do not impersonate the project or misuse its name or logo. Prior MIT grants and third-party terms remain unchanged.
 
 ## Start
 
@@ -129,4 +137,4 @@ Run `npm test`. The suite creates separate repositories under `.working/tests` a
 
 ## Background
 
-Feature research included [stablyai/orca](https://github.com/stablyai/orca) and its [MIT license](https://github.com/stablyai/orca/blob/main/LICENSE). Qunzhou is independently implemented. This package contains no Orca source, brand assets or services. Install or configure Codex CLI, Claude Code, Git, Node.js and Slack separately as needed. Qunzhou uses the [MIT license](LICENSE). External tools and services retain their own terms.
+Feature research included [stablyai/orca](https://github.com/stablyai/orca) and its [MIT license](https://github.com/stablyai/orca/blob/main/LICENSE). Qunzhou is independently implemented. This package contains no Orca source, brand assets or services. Install or configure Codex CLI, Claude Code, Git, Node.js and Slack separately as needed. Qunzhou uses [Community License 1.0](LICENSE). External tools and services retain their own terms.

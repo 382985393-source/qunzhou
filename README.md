@@ -1,8 +1,16 @@
 # 群舟 · Qunzhou
 
-[English](README.en.md) · [版本说明](CHANGELOG.md) · 0.5.1 预发布版 · [MIT](LICENSE)
+[English](README.en.md) · [版本说明](CHANGELOG.md) · 0.5.2 预发布版 · [社区许可 1.0](LICENSE)
 
 群舟是本地多智能体编程工作台。分派 Codex CLI 和 Claude Code 在独立 Git 工作区改代码，或直接导入本地分支。按任务审查改动，定位失败测试，对比不同版本。选定的结果在新工作区复测通过后，可以创建本地分支。
+
+## 许可与署名
+
+**v0.5.2 · 源码可见**　[社区许可 1.0](LICENSE) · [版权与历史 MIT 声明](NOTICE.md)
+
+个人使用、学习、修改、企业内部自用和免费分享均免费。收费转售、换皮销售、随收费产品打包或提供付费 SaaS 须事先取得书面商业授权。官方增值服务可单独收费。请在本仓库 Issues 索取私下联系方式，勿公开敏感信息。
+
+请在「设备与连接」及手机审查页底部查看署名。修改版须保留原项目名、可见版权署名、许可及声明，说明修改并标注非官方，不得冒用名称或 Logo。既有 MIT 授权与第三方条款不变。
 
 ## 启动
 
@@ -132,4 +140,4 @@ npm test
 
 ## 来源
 
-功能研究参考 [stablyai/orca](https://github.com/stablyai/orca) 和它的 [MIT 许可](https://github.com/stablyai/orca/blob/main/LICENSE)。本仓库独立实现，不分发其源代码、商标、图标和服务。Codex CLI、Claude Code、Git、Node.js 及 Slack 需各自安装或配置。本项目代码使用 [MIT 许可](LICENSE)。外部工具和服务遵循各自的许可与条款。
+功能研究参考 [stablyai/orca](https://github.com/stablyai/orca) 和它的 [MIT 许可](https://github.com/stablyai/orca/blob/main/LICENSE)。本仓库独立实现，不分发其源代码、商标、图标和服务。Codex CLI、Claude Code、Git、Node.js 及 Slack 需各自安装或配置。新增自研内容采用 [社区许可 1.0](LICENSE)。外部工具和服务遵循各自的许可与条款。

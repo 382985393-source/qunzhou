@@ -1,3 +1,10 @@
+## v0.5.2 · 2026-12-29 · License and attribution
+
+- Qunzhou adopts the source-available Community License 1.0. See Connections and the mobile review footer for attribution.
+- Personal use, internal business use, study, modification and free sharing are free. Paid resale, paid bundles, rebranding for sale and paid SaaS require a separate written commercial license. Optional official services may cost extra.
+- Keep notices and credit, and mark modified versions unofficial. Releases through v0.5.1 retain MIT terms. Third-party terms are unchanged. Only licensing, attribution and related release files changed.
+- Bilingual source prerelease. Requires Node.js 24.10+ and Git 2.51+.
+
 # 0.5.1 · Retry and delivery checks · Prerelease
 
 - Read the receipt after a lost response. Changed goals, projects or execution settings can no longer reuse an earlier result.

@@ -94,6 +94,10 @@ async function boot(){
   toggle.textContent=en?'中文':'EN'
   toggle.className='switchLang'
   $('.phonehead').append(toggle)
+  const credit=document.createElement('footer')
+  credit.className='credit muted'
+  credit.textContent=L('群舟 · © 2026 Qunzhou Contributors · 社区许可 1.0','© 2026 Qunzhou Contributors · Community License 1.0')
+  app.after(credit)
   if(code){
     key=null;sessionStorage.removeItem('qz-phone')
     key=(await api('exchange',{code})).session

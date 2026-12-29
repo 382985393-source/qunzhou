@@ -258,7 +258,8 @@ function links(){
   <p>${L('飞书草稿','Feishu drafts')} · ${a.feishu?esc(project(a.feishu)?.name):L('未配置','Not configured')} ${a.feishu?btn('importChat',L('读取草稿','Read drafts'),'refresh','compact'):''}</p>
   <p>GitHub · ${data.github?esc(project(data.github)?.name)+L(' · 交付后可手动读取 PR 状态',' · Read PR status after delivery'):L('未配置','Not configured')}</p>
   <p>${L('网页对比','Page comparison')} · ${data.preview?L('组件已检测','Component found'):L('组件未安装','Component not installed')}</p>
-  <div class="separator"></div><div class="row">${btn('shutdown',L("退出本机服务","Stop service"),'stop','danger')}<small class="muted">${L('群舟','Qunzhou')} 0.5.0</small></div>
+  <div class="separator"></div><div class="row">${btn('shutdown',L("退出本机服务","Stop service"),'stop','danger')}<small class="muted">${L('群舟','Qunzhou')} 0.5.2</small></div>
+  <p class="muted"><small>${L('群舟 · © 2026 Qunzhou Contributors · 社区许可 1.0','© 2026 Qunzhou Contributors · Community License 1.0')}</small></p>
   </div>`
 }
 function render(){

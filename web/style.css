@@ -301,3 +301,5 @@ input::placeholder,textarea::placeholder{color:#94a0ae}
 .phone .badge.held,.phone .badge.decision{color:#874e0e;background:#fff6e7}
 .phone .badge.reviewing{color:#694c9c;background:#f1edff}
 .phone main .row,.phone main .meta{flex-wrap:wrap}
+
+.phone .credit{max-width:740px;margin:0 auto;padding:8px 20px 22px;font-size:12px;line-height:1.6;overflow-wrap:anywhere}

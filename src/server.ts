@@ -62,7 +62,7 @@ export async function serve(home:string,port=18766,phonePort=18767,slack=false,p
     const url=req.url==='/?lang=en'||req.url==='/?lang=zh'?'/':req.url||''
     try {
       if(req.method==='GET'){
-        if(!mobile && url==='/health')return json(res,{app:'qunzhou',version:'0.5.1'})
+        if(!mobile && url==='/health')return json(res,{app:'qunzhou',version:'0.5.2'})
         const page=mobile?'phone':'index'
         const file=url==='/'?page+'.html':url.slice(1)
         if(![page+'.html',...(mobile?['phone.js']:['app.js','compare.js','board.js','board.css','command.js','assist.js','actions.js','checks.js','actions.css']),'style.css','mark.svg','common.js','lang.js'].includes(file))
@@ -169,7 +169,7 @@ async function main(){
     if(e.code==='EADDRINUSE' && open){
       const r=await fetch(addr(port)+'/health',{signal:AbortSignal.timeout(1200),redirect:'error'})
       const running=r.ok?await r.json() as {app?:string,version?:string}:undefined
-      if(running?.app==='qunzhou'&&running.version==='0.5.1'){openBrowser(pageURL(addr(port)));return}
+      if(running?.app==='qunzhou'&&running.version==='0.5.2'){openBrowser(pageURL(addr(port)));return}
     }
     const conflict=safeError(e)==='数据目录已被占用，请检查运行中的实例。'
     console.error(conflict?(useEnglish?'Data folder in use. Check the running instance.':'数据目录已被占用，请检查运行中的实例。'):

@@ -1,21 +1,53 @@
-MIT License
-
+社区许可 1.0 / Community License 1.0
+群舟 / Qunzhou
 Copyright (c) 2026 Qunzhou Contributors
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+中文
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. 适用范围
+本许可适用于权利人以本许可发布的本项目自研软件、文档及其新增或修改的部分（合称“本软件”），源码可见。各权利人仅就其有权许可的部分授权。既有 MIT 版本和从中独立取得的代码继续适用原许可。第三方组件、外部服务和另有标注的材料各按原条款处理，详见 NOTICE.md。本许可不限制法律直接赋予的权利。
 
-The Software is provided "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+2. 免费使用
+在遵守本许可的前提下，权利人授予每位接收者全球、非独占、免许可费的许可，在相关著作权保护期内为下列目的运行、复制、研究、修改、二次开发和分发本软件。
+• 个人使用、学习、研究。
+• 企业及其他组织为内部业务自用，包括员工使用和内部部署。用软件完成工作或出售自己制作的成果本身无需付费。
+• 免费分享和推广原版或修改版，包括源码和可执行文件。接收者直接依本许可取得授权。不得以附加条款取消其免费使用权。
+
+3. 另行商业授权
+对本软件或基于本软件的版本进行收费转售、换名或换皮销售、随收费产品捆绑交付，或对外提供以其功能为内容的收费托管、订阅、接口或 SaaS 服务，须事先取得权利人另行签发的书面商业授权。通过付费会员或其他对价取得使用权同样适用。范围、期限与费用另行书面约定。官方可另行提供自愿购买的增值服务，不影响第 2 条的免费权利。未明确授予的权利保留。
+
+4. 署名与分发
+所有副本或实质性部分须保留原版权声明、本许可、NOTICE.md 及所需第三方声明。修改版须标明修改者和修改情况，清楚注明非官方版本。运行或提供修改版、衍生版及获准的网络服务时，在正常可达的“关于”、设置、帮助页或同等界面中清晰显示原项目名称、上述版权署名和许可版本。纯命令行版本使用帮助或版本命令。无交互界面的组件在随附文档中展示。不得删除、隐藏或歪曲这些信息，另行书面约定的除外。
+
+5. 名称和标识
+可为准确署名、说明来源和兼容性合理使用项目名称，原样转发官方包可保留其中的原有标识。本许可不授予其他商标或品牌使用权。未经单独许可，不得用原项目名称、图标或 Logo 为修改版或自己的产品冠名，不得冒充官方或暗示认可、合作或担保。
+
+6. 生效与终止
+行使本许可授予的权利须遵守这些条件。违反条件时本许可项下的授权终止，须停止依赖该授权的使用和分发。合规接收者的独立授权不受影响。在法律允许的范围内，软件按现状提供，不作保证，权利人不承担因使用而产生的损失。法律不允许排除的责任除外。
+
+商业授权请通过本项目官方 GitHub 仓库的 Issues 联系维护者索取私下沟通方式。请勿公开个人信息或商业资料。提交请求不等于获得授权。
+
+English
+
+1. Scope
+This source-available license covers the original software, documentation, additions and changes that the rights holders release under it (the “Software”). Each holder grants only rights they control. Prior MIT releases and code independently obtained from them remain under their original terms. Third-party components, external services and separately marked materials retain their own terms. See NOTICE.md. Statutory rights are unaffected.
+
+2. Free use
+Subject to these conditions, the rights holders grant each recipient a worldwide, non-exclusive, royalty-free license for the term of the applicable copyrights to run, copy, study, modify, develop and distribute the Software for the following purposes.
+• Personal use, learning and research.
+• Internal operations of businesses and other organizations, including employee use and internal deployment. Using the Software at work or selling your own output does not by itself require a fee.
+• Free sharing and promotion of original or modified versions in source or executable form. Recipients receive their rights directly under this license. Do not impose terms that remove these free uses.
+
+3. Separate commercial license
+Obtain a separate written commercial license from the rights holders before selling or reselling the Software or a version based on it, including rebranded copies, bundling it with a paid product, or offering its functionality to others through paid hosting, subscriptions, APIs or SaaS. This includes access in exchange for membership fees or other consideration. Scope, term and fees are agreed separately in writing. Optional paid services from the official provider do not affect the free rights in section 2. All rights not expressly granted are reserved.
+
+4. Attribution and distribution
+Keep the original copyright notices, this license, NOTICE.md and required third-party notices in all copies or substantial portions. Identify who made changes, describe them and clearly label modified versions as unofficial. When running or offering modified or derivative versions or authorized network services, visibly display the original project name, the copyright credit above and the license version in a normally accessible About, settings, help or equivalent view. Use help or version output for CLI-only programs and accompanying documentation for components without a user interface. Do not remove, hide or misrepresent these notices unless separately agreed in writing.
+
+5. Names and logos
+Reasonable use of the project name for accurate attribution, origin and compatibility is allowed. Unchanged official packages may keep their original branding. No other trademark or branding rights are granted. Without separate permission, do not brand modified versions or your own products with the original name, icon or logo, impersonate the project or imply endorsement, affiliation or warranty.
+
+6. Effect and termination
+Exercising rights granted here requires compliance with these conditions. A breach terminates your permission under this license. Stop use and distribution that relied on that permission. Independent grants to compliant recipients are unaffected. To the extent permitted by law, the Software is provided as is without warranties and the rights holders accept no liability for losses arising from use. Mandatory liabilities are unaffected.
+
+For commercial licensing, open an issue in the project's official GitHub repository to request a private contact channel. Do not post personal or confidential business information. A request does not grant permission.

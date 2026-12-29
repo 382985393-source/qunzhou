@@ -42,5 +42,5 @@ test('one service provides two entry points with consistent identity and localiz
     assert.equal(r.status,403)
     assert.equal((await r.json()).error,lang==='en'?'Invalid request origin.':'请求来源无效。')
   }
-  assert.deepEqual(await (await fetch(app.origin+'/health')).json(),{app:'qunzhou',version:'0.5.1'})
+  assert.deepEqual(await (await fetch(app.origin+'/health')).json(),{app:'qunzhou',version:'0.5.2'})
 })
