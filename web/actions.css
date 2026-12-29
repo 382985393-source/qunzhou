@@ -1,0 +1,67 @@
+.actionLink,.decisionItem,.decisionGo,.progressLink,.proofRow,.actionParked summary{display:flex;align-items:center;gap:12px}
+.actionLink{margin:0 0 16px;padding:13px 17px;color:#065d50;background:#eef9f5;border:1px solid #c6e7dc;border-radius:11px}
+.actionLink:hover{border-color:var(--accent)}
+.actionLink span{margin-left:auto;font-weight:650}
+.actionTitle select{max-width:min(320px,100%);width:auto}
+.actionSheet,.actionParked{padding:0;overflow:hidden}
+.actionParked{margin-top:21px}
+.actionParked summary{padding:17px 21px;font-weight:600;color:var(--muted)}
+.actionParked summary:before{content:"+"}
+.actionParked[open] summary:before{content:"−"}
+.actionSubtitle{margin:26px 0 12px}
+.decisionItem,.progressLink{padding:19px 22px 20px;gap:16px;border-top:1px solid var(--line)}
+.actionSheet>a:first-child{border-top:none}
+.decisionItem:hover,.progressLink:hover,.actionParked summary:hover{background:#f3f9f7}
+.decisionItem .hintIcon{display:grid;place-items:center;width:39px;height:39px;flex:none;border-radius:11px;color:var(--accent);background:var(--mint)}
+.rank0 .hintIcon,.rank1 .hintIcon{color:var(--red);background:#fff0eb}
+.rank2 .hintIcon{color:var(--plum);background:#f3edfb}
+.rank9 .hintIcon{color:var(--muted);background:var(--faint)}
+.decisionMain{display:grid;min-width:0;flex:1;gap:3px;overflow-wrap:anywhere}
+.decisionMain strong{font-size:15px}
+.decisionMain small,.progressLink small{font-size:12px;color:var(--muted)}
+.decisionMain>span{font-size:13px;color:#516276}
+.decisionMain .impact{color:#a1472a;font-weight:550}
+.decisionGo{color:var(--accent);font-weight:600;font-size:13px;gap:7px;max-width:37%}
+.progressLink strong{flex:1;overflow-wrap:anywhere}
+.progressLink small{max-width:54%;overflow-wrap:anywhere}
+.feedback{justify-content:space-between;flex-wrap:wrap;padding:10px 5px;border-top:1px solid var(--line)}
+.feedback:focus{background:var(--mint);outline:2px solid var(--accent);border-radius:5px}
+.backToActions{display:inline-flex;margin-bottom:15px;gap:5px;align-items:center}
+.acceptForm{display:grid;gap:10px;padding:15px 0;border-block:1px solid var(--line)}
+.acceptForm .row{flex-wrap:wrap}
+.acceptForm textarea,.proofFields input,.checks textarea{width:100%;min-width:0}
+.checks{padding:18px 22px;display:grid;gap:18px;overflow-wrap:anywhere}
+.checks>section{display:grid;gap:10px;min-width:0}
+.checks .proofRow{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;padding-bottom:15px;border-bottom:1px solid var(--line)}
+.proofRow>strong{max-width:100%}
+.proofRow p,.proofFields{width:100%}
+.proofFields{display:grid;grid-template-columns:minmax(110px,1fr) minmax(130px,2fr) auto;gap:8px;min-width:0}
+.proofFields select,.checks>section input{min-width:0;width:100%}
+.checks .row input{max-width:130px}
+.previews{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+.previews figure{margin:0;display:flex;flex-direction:column;gap:6px;font-size:12px}
+.previews figcaption{color:#455669;flex:1}
+.previewPin,.previewPin:disabled{min-width:0;min-height:40px;width:100%;padding:0;border:1px solid var(--line);overflow:hidden;opacity:1;background:var(--faint);cursor:default}
+.previewPin:not(:disabled){cursor:crosshair}
+.previewPin img{width:100%;max-height:none;height:auto}
+.previewPin:hover{transform:none}
+#criteria{min-height:75px}
+.inspector .tabs{gap:16px;flex-wrap:wrap;row-gap:1px}
+@media(max-width:1070px){
+ .proofFields{grid-template-columns:minmax(0,1fr) auto}
+ .proofFields input:first-child,.proofFields select{grid-column:1/-1}
+ .checks{padding:14px}
+ .inspector .tabs button{font-size:13px}
+}
+@media(max-width:600px){
+ .actionTitle,.progressLink{flex-wrap:wrap}
+ .decisionItem{display:grid;grid-template-columns:27px minmax(0,1fr);gap:7px 12px;padding:15px 12px}
+ .decisionGo{grid-column:2;max-width:none}
+ .decisionItem .hintIcon{width:27px;height:30px;align-self:start}
+ .decisionItem .hintIcon svg{width:16px}
+ .actionTitle select,.progressLink strong{width:100%;flex-basis:100%}
+ .previews{grid-template-columns:minmax(0,1fr)}
+ .inspector .tabs{padding:0 12px}
+ .inspector .tabs button{gap:4px}
+ .actionLink{margin-bottom:12px}
+}

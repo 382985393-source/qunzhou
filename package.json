@@ -1,0 +1,13 @@
+{
+  "name": "qunzhou",
+  "version": "0.5.0",
+  "private": true,
+  "license": "MIT",
+  "description": "群舟 · 多智能体编程工作台 · Local multi-agent coding workbench with Git worktrees, code review and acceptance checks.",
+  "type": "module",
+  "engines": { "node": ">=24.10.0" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.ts --open",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.ts"
+  }
+}
