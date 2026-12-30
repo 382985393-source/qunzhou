@@ -1,8 +1,20 @@
-# Qunzhou · 群舟
+# Qunzhou · Review coding agents in separate Git worktrees
 
 [简体中文](README.md) · [Release notes](CHANGELOG.en.md) · 1.0.0 Prerelease · [Community License 1.0](LICENSE)
 
-Qunzhou is a local multi-agent coding workbench. Run Codex CLI and Claude Code in separate Git worktrees or import committed local branches. Review changes, locate failed tests and compare revisions. Retest selected changes in a fresh worktree before creating a local branch.
+Qunzhou is a local multi-agent coding workbench. [Get the v1.0.0 prerelease and SHA-256 checksums](https://github.com/382985393-source/qunzhou/releases/tag/v1.0.0)
+
+## How can Codex CLI and Claude Code work on the same project independently?
+
+Qunzhou assigns coding tasks to separate Git worktrees. One agent can work on a fix while another writes tests. Review each diff and its test failures, or import existing local branches for review.
+
+### How do I turn selected changes into a local branch?
+
+Combine the selected work in a fresh worktree and rerun the tests. Review the acceptance criteria and required evidence before creating the branch. Resolve conflicts and missing evidence first.
+
+### What do I need besides the Windows ZIP?
+
+Install Node.js 24.10 or later and Git 2.51 or later separately. Extract the full ZIP to a non-system drive, then choose the English or Chinese installer below.
 
 **v1.0.0 · Source available** · [Community License 1.0](LICENSE) · [Attribution and prior MIT notice](NOTICE.md)
 
