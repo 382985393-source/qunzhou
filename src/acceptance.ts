@@ -1,5 +1,6 @@
 import type { Batch, Evidence } from './store.ts'
 import { id } from './store.ts'
+import { passedInteraction } from './interaction.ts'
 import { busy } from './flow.ts'
 import { git, inspect, raw, sensitive } from './git.ts'
 import { check, input, locate, type TestMode } from './process.ts'
@@ -19,13 +20,14 @@ export function evidence(b:Batch,x:Record<string,any>){
   const c=b.candidate
   check(!b.archived&&!busy(b)&&c?.rev&&!c.branch&&!c.followId&&c.stage==='ready'&&c.key===x.key&&
     c.rev.sha===x.sha&&x.evidenceKey===c.evidenceKey&&x.confirm===true,'当前结果已变，请重新打开合并审查。')
-  check(Number.isInteger(x.index)&&b.criteria?.[x.index]&&['manual','test','screen','fail','clear'].includes(x.type),'请检查验收条件、证据和版本。')
+  check(Number.isInteger(x.index)&&b.criteria?.[x.index]&&['manual','test','screen','interaction','fail','clear'].includes(x.type),'请检查验收条件、证据和版本。')
   const items={...c.evidence}
   if(x.type==='clear')delete items[x.index]
   else{
     const note=input(x.note,600,'验收说明')
     check(!sensitive(note),'请移除疑似密钥。')
     if(x.type==='test')check(c.report?.status==='pass'&&(c.report.count??0)>0,'请检查验收条件、证据和版本。')
+    if(x.type==='interaction')check(c.preview&&x.preview===c.preview.key&&passedInteraction(c.preview),'请检查验收条件、证据和版本。')
     if(x.type==='screen')check(c.preview&&x.preview===c.preview.key&&c.preview.frames.length===4,'请检查验收条件、证据和版本。')
     const record:Evidence={sha:c.rev.sha,type:x.type,note,at:Date.now()}
     items[x.index]=record

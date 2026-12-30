@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync, existsSync, appendFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync, existsSync, appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { git } from './git.ts'
 import { message } from './locale.ts'
@@ -47,7 +47,17 @@ const page=(en:boolean)=>`<!doctype html><html lang="${en?'en':'zh-CN'}"><meta c
 <h1>${en?'Order summary':'确认订单'}</h1><p>${en?'Field notebook':'旅行手账'}<b>¥ 79</b></p>
 <p>${en?'Sketch pad':'速写本'}<b>¥ 49</b></p><p>${en?'Coupon':'优惠券'}<b>− ¥ 20</b></p>
 <hr><footer>${en?'Total':'应付金额'}<strong>¥ 108</strong></footer>
-<button id="checkout">${en?'Checkout':'确认结算'}</button></main></html>`
+<label>${en?'Test code':'测试码'} <input id="code" autocomplete="off" maxlength="20"></label>
+<button id="checkout">${en?'Checkout':'确认结算'}</button><output id="result" hidden></output></main>
+<script>
+const statusLine=document.querySelector('#result')
+function done(){statusLine.hidden=false;statusLine.textContent='${en?'Code accepted':'测试码有效'}'}
+if(sessionStorage.getItem('checked')==='1')done()
+document.querySelector('#checkout').addEventListener('click',()=>{
+  if(document.querySelector('#code').value==='QZ-TEST'){sessionStorage.setItem('checked','1');done()}
+  else{statusLine.hidden=false;statusLine.textContent='${en?'Invalid code':'测试码无效'}'}
+})
+</script></html>`
 
 export async function seedWeb(path:string){
   if(existsSync(join(path,'.git')))return
@@ -62,6 +72,9 @@ export async function seedWeb(path:string){
 
 export function example(path:string, scenario:Scenario, index:number, attempt=1,en=false){
   if(scenario==='web'){
+    // Older example repositories have no input. Update the candidate only.
+    for(const name of ['index.html','en.html'])if(!readFileSync(join(path,name),'utf8').includes('id="code"'))
+      writeFileSync(join(path,name),page(name==='en.html'))
     writeFileSync(join(path,'site.css'),sheet.replace('width:780px','width:min(780px,94%)').replace('display:none','display:block'))
     writeFileSync(join(path,'layout.test.js'),"const test=require('node:test')\nconst assert=require('node:assert/strict')\nconst css=require('node:fs').readFileSync('site.css','utf8')\ntest('viewport',()=>assert.ok(css.includes('94%')))\ntest('button',()=>assert.ok(css.includes('display:block')))\n")
     return

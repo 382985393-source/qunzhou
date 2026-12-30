@@ -80,7 +80,7 @@ function reviewers(b,tools){
     involved.add(i);b.tasks[i].after.forEach(walk)
   }
   b.candidate.selected.forEach(walk)
-  return ['codex','claude'].filter(k=>tools[k]&&![...involved].some(i=>b.tasks[i].engine===k))
+  return ['codex','claude'].filter(k=>tools[k]&&!b.restored?.authors.includes(k)&&![...involved].some(i=>b.tasks[i].engine===k))
 }
 export function reviewBox(b,tools){
   const c=b.candidate,r=c.review

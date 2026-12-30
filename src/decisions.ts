@@ -1,3 +1,4 @@
+import { passedInteraction } from './interaction.ts'
 import { busy, followers, ready, retryBarrier } from './flow.ts'
 import { reviewNeedsDecision } from './command.ts'
 import type { Batch } from './store.ts'
@@ -6,6 +7,7 @@ type Kind='broken'|'interrupted'|'failure'|'mergeFailed'|'decision'|'choices'|'i
 export type Decision={id:string,kind:Kind,task?:number,affected:number[],resume:number[],priority:number,version?:string,attempt?:number,problem?:number}
 export function acceptanceDone(b:Batch){
   const c=b.candidate
+  if(c?.preview?.interaction&&!passedInteraction(c.preview))return false
   return !b.criteria?.length||!!c?.rev&&b.criteria.every((_,i)=>{
     const item=c.evidence?.[i]
     return item&&item.sha===c.rev!.sha&&item.type!=='fail'

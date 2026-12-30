@@ -1,3 +1,4 @@
+import type { Pack } from './archives.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -6,6 +7,8 @@ import type { Report, TestMode } from './process.ts'
 import type { Assignment } from './plan.ts'
 import type { Revision } from './git.ts'
 import type { Command, Review } from './command.ts'
+import type { Meter } from './meter.ts'
+import type { Version } from './history.ts'
 import type { Scenario } from './lab.ts'
 
 export const id=()=>randomUUID().replaceAll('-','').slice(0,16)
@@ -14,17 +17,26 @@ export type Stage='queued'|'working'|'testing'|'ready'|'failed'|'blocked'|'cance
 export type Task=Assignment & { stage:Stage, attempt:number, started?:number, ended?:number,
   message?:string, rev?:Revision, report?:Report, feedback?:string, previous?:string, repairAttempt?:number, notes:string[],
   history:{rev:Revision,report?:Report,attempt:number,engine?:Assignment['engine']|'candidate'}[] }
-export type Evidence={sha:string,type:'manual'|'test'|'screen'|'fail',note:string,at:number}
-export type Preview={key:string,path:string,selector:string,at:number,frames:{width:number,height:number,overflow:boolean,visible?:boolean,missing:number}[]}
+export type Evidence={sha:string,type:'manual'|'test'|'screen'|'interaction'|'fail',note:string,at:number}
+export type WebStep={field:string,result:string,expected:string,reload:boolean,value?:'test'|'invalid'|'empty',page?:string}
+export type Interaction=WebStep&{more?:(WebStep&{button:string})[]}
+export type Outcome='pass'|'field'|'control'|'unchanged'|'result'|'reload'|'blocked'|'navigation'
+export type Preview={interaction?:Interaction,key:string,path:string,selector:string,at:number,frames:{outcome?:Outcome,steps?:Outcome[],width:number,height:number,overflow:boolean,visible?:boolean,missing:number}[]}
 export type Feedback={key:string,type:'failed'|'changes'|'comment',category:'check'|'status'|'review',position:number,seen?:boolean}
 export type Remote={problems:Feedback[],number:number,sha:string,binding:string,at:number,status:'failed'|'changes'|'comment'|'ok'|'pending'|'unknown',checks:number,failed:number,reviews:number,offline?:boolean}
 export type Candidate={evidence?:Record<number,Evidence>,evidenceKey?:string,preview?:Preview,remote?:Remote,stage:'building'|'testing'|'ready'|'failed'|'cancelled', selected:number[], rev?:Revision,
   report?:Report, message?:string, branch?:string, creating?:boolean, key:string, review?:Review,followId?:string}
-export type Batch={criteria?:string[],usage?:{runs:number,ms:number},originDraft?:string,id:string,project:string,head:string,branch:string,goal:string,created:number,
+export type Batch={restored?:{id:string,entry:string,sha:string,authors:string[],reviewer?:Review['engine']},criteria?:string[],usage?:{runs:number,ms:number},originDraft?:string,id:string,project:string,head:string,branch:string,goal:string,created:number,
   test:TestMode,limit:number,scenario?:Scenario,tasks:Task[],events:{at:number,msg:string}[], candidate?:Candidate,
-  source?:{id:string,sha:string},preparing?:boolean,archived?:boolean,held?:boolean,controlKey?:string,command?:Command,autoPending?:boolean,englishExample?:boolean}
+  source?:{id:string,sha:string},preparing?:boolean,archived?:boolean,archivedBy?:string,held?:boolean,controlKey?:string,command?:Command,autoPending?:boolean,englishExample?:boolean}
 export type Draft={lead?:boolean,pair?:string,id:string,text:string,time:number,project?:string}
-export type Model={projects:Project[],batches:Batch[],drafts:Draft[],seen:string[],receipts:Record<string,string>,requestHashes?:Record<string,string>}
+export type Planning={folder?:string,
+  key:string,nonce:string,signature:string,created:number,project:string,head:string,goal:string,
+  criteria?:string[],engine:'codex'|'claude',limit:number,ceiling:number,draft?:string,
+  lead?:{max:number,repair:boolean,cross:boolean},items?:Assignment[],batch?:string,
+  status:'planning'|'planned'|'dispatched'|'interrupted'|'failed'|'stopped'
+}
+export type Model={archives?:Pack[],meters?:Record<string,Meter>,versions?:Record<string,Version[]>,plans?:Planning[],projects:Project[],batches:Batch[],drafts:Draft[],seen:string[],receipts:Record<string,string>,requestHashes?:Record<string,string>}
 export class Store {
   db:DatabaseSync
   state:Model
@@ -35,6 +47,9 @@ export class Store {
     this.db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=3000; CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY, data TEXT NOT NULL)')
     const rec=this.db.prepare('SELECT data FROM state WHERE id=1').get()
     this.state=rec?JSON.parse(String(rec.data)):{projects:[],batches:[],drafts:[],seen:[],receipts:{}}
+    for(const meter of Object.values(this.state.meters||{}))
+      for(const entry of meter.entries)if(entry.status==='running')entry.status='interrupted'
+    for(const plan of this.state.plans||[])if(plan.status==='planning')plan.status='interrupted'
     for(const b of this.state.batches) {
       b.preparing=false
       delete b.held

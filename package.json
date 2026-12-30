@@ -1,6 +1,6 @@
 {
   "name": "qunzhou",
-  "version": "0.5.2",
+  "version": "1.0.0",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
   "description": "群舟 · 多智能体编程工作台 · Local multi-agent coding workbench with Git worktrees, code review and acceptance checks.",

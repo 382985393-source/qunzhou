@@ -1,8 +1,9 @@
 import { en, L, lang } from './lang.js'
 export const $=s=>document.querySelector(s)
 export const $$=s=>Array.from(document.querySelectorAll(s))
-export const esc=x=>String(x??'').replace(/[&<>"']/g,k=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[k]))
-export const engines={candidate:L("原合并结果","Original candidate"),lab:L("示例脚本","Example"),codex:'Codex',claude:'Claude Code',git:L("本地分支","Local branch")}
+export const esc=x=>String(x==null?'':x).replace(/[&<>"']/g,k=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[k]))
+export const engines={get candidate(){return L("原合并结果","Original candidate")},get lab(){return L("示例脚本","Example")},
+  codex:'Codex',claude:'Claude Code',get git(){return L("本地分支","Local branch")}}
 export const dates=t=>new Date(t).toLocaleString(en?'en-GB':'zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})
 export const time=t=>new Date(t).toLocaleTimeString(en?'en-GB':'zh-CN',{hour12:false})
 export const elapsed=ms=>ms<1000?ms+' ms':Math.round(ms/100)/10+' s'
@@ -34,9 +35,10 @@ const paths={
 }
 export const icon=(name,size=17)=>'<svg aria-hidden="true" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75"><path d="'+paths[name]+'"/></svg>'
 export const stats=r=>r?'<span class="stats"><b>+'+r.plus+'</b> <i>−'+r.minus+'</i></span>':''
-const stages={followup:L("已转修复","Revision started"),held:L('已暂停','Paused'),reviewing:L('复核中','Reviewing'),decision:L('待确认','Check review'),preparing:L("准备中","Preparing"),queued:L("排队中","Queued"),working:L("执行中","Running"),testing:L("测试中","Testing"),ready:L("待审查","For review"),failed:L("未通过","Failed"),blocked:L("已阻塞","Blocked"),cancelled:L("已停止","Stopped"),building:L("合并中","Merging"),delivered:L("已交付","Delivered"),verified:L("复测通过","Retest passed"),untested:L("未测试","Untested")}
-export const badge=s=>'<span class="badge '+s+'"><i></i>'+esc(stages[s]||s)+'</span>'
-export const stage=c=>c?.branch?'delivered':c.stage==='ready'?(c.report?.status==='pass'?'verified':'untested'):c.stage
+const stageLabels=()=>({followup:L("已转修复","Revision started"),held:L('已暂停','Paused'),reviewing:L('复核中','Reviewing'),decision:L('待确认','Check review'),preparing:L("准备中","Preparing"),queued:L("排队中","Queued"),working:L("执行中","Running"),testing:L("测试中","Testing"),ready:L("待审查","For review"),failed:L("未通过","Failed"),blocked:L("已阻塞","Blocked"),cancelled:L("已停止","Stopped"),building:L("合并中","Merging"),delivered:L("已交付","Delivered"),verified:L("复测通过","Retest passed"),untested:L("未测试","Untested")})
+const labels={}
+export const badge=s=>'<span class="badge '+s+'"><i></i>'+esc((labels[lang]||(labels[lang]=stageLabels()))[s]||s)+'</span>'
+export const stage=c=>c&&c.branch?'delivered':c.stage==='ready'?(c.report&&c.report.status==='pass'?'verified':'untested'):c.stage
 export const reportText=r=>!r?L("等待结果","Pending"):r.status==='pass'?(r.count?r.count+L(" 项通过"," passed"):L("命令通过","Command passed")):r.status==='none'?L("未运行测试","Tests skipped"):r.reason||L("未通过","Failed")
 let timer
 export function notify(message,fail=false){
@@ -47,8 +49,8 @@ export function notify(message,fail=false){
   timer=setTimeout(()=>$('#notice').hidden=true,fail?5500:2700)
 }
 export class UiError extends Error {}
-export async function api(op,data={},device){
-  const res=await fetch('/api/'+op,{method:'POST',headers:{'Content-Type':'application/json','X-Qunzhou':'1','X-QZ-Lang':lang,...(device?{'X-Device':device}:{})},body:JSON.stringify(data)})
+export async function api(op,data={},device,signal){
+  const res=await fetch('/api/'+op,{signal,method:'POST',headers:{'Content-Type':'application/json','X-Qunzhou':'1','X-QZ-Lang':lang,...(device?{'X-Device':device}:{})},body:JSON.stringify(data)})
   const json=await res.json()
   if(!res.ok)throw new UiError(json.error||L("操作失败，请重试。","Could not finish. Try again."))
   return json
@@ -59,7 +61,8 @@ export function diffHTML(diff,annotate=false){
   const files=diff.split(/^diff --git /m).filter(Boolean)
   for(const file of files){
     const lines=file.split('\n')
-    const path=lines.find(l=>l.startsWith('+++ b/'))?.slice(6) || lines.find(l=>l.startsWith('--- a/'))?.slice(6) || lines[0]
+    const marker=lines.find(l=>l.startsWith('+++ b/'))||lines.find(l=>l.startsWith('--- a/'))
+    const path=marker?marker.slice(6):lines[0]
     let plus=0,minus=0,body='',inside=false
     for(const line of lines){
       const h=line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/)

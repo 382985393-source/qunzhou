@@ -1,18 +1,28 @@
 # Qunzhou · 群舟
 
-[简体中文](README.md) · [Release notes](CHANGELOG.en.md) · 0.5.2 prerelease · [Community License 1.0](LICENSE)
+[简体中文](README.md) · [Release notes](CHANGELOG.en.md) · 1.0.0 Prerelease · [Community License 1.0](LICENSE)
 
 Qunzhou is a local multi-agent coding workbench. Run Codex CLI and Claude Code in separate Git worktrees or import committed local branches. Review changes, locate failed tests and compare revisions. Retest selected changes in a fresh worktree before creating a local branch.
 
-## License and attribution
-
-**v0.5.2 · Source available** · [Community License 1.0](LICENSE) · [Attribution and prior MIT notice](NOTICE.md)
+**v1.0.0 · Source available** · [Community License 1.0](LICENSE) · [Attribution and prior MIT notice](NOTICE.md)
 
 Personal use, learning, modification, internal business use and free sharing are free of charge. Paid resale, rebranding for sale, bundling with a paid product and paid SaaS require a separate written commercial license. Optional official services may cost extra. Use this repository’s Issues to request a private contact channel. Do not post sensitive information.
 
-See Connections and the mobile review footer for attribution. Modified versions must retain the original name, visible copyright credit, license and notices, describe changes and be labeled unofficial. Do not impersonate the project or misuse its name or logo. Prior MIT grants and third-party terms remain unchanged.
+See Connections and the mobile command center footer for attribution. Modified versions must retain the original name, visible copyright credit, license and notices, describe changes and be labeled unofficial. Do not impersonate the project or misuse its name or logo. Prior MIT grants and third-party terms remain unchanged.
 
-## Start
+## Windows installation and offline updates
+
+Use a trusted Windows package with Node.js 24.10+ and Git 2.51+. The runtimes are separate. Extract the entire package to a non-system drive. Close the local service in **Connections** first. Run `install-en.cmd` or `install-zh.cmd`. The installer creates a Qunzhou directory under `xiangmu` on the preferred non-system drive, two desktop shortcuts and local launchers. If shortcut creation is unavailable, open `start-en.cmd` or `start-zh.cmd` in the installation root. Existing unrelated shortcuts are preserved.
+
+The installer prefers drive G when available. To choose a new, empty folder or update another installed copy, run `node desktop/install.mjs en "INSTALL_DIR"` from the extracted Windows package. Replace INSTALL_DIR with an absolute path on a non-system drive. Use the same folder for every update. Each version is verified and placed in `releases` before activation. Updates retain earlier versions and `data`. Older packages are refused. The manifest checks file integrity. Verify the distribution source separately. No automatic downloads or background service are installed.
+
+A separate Windows installation starts with its own data. It does not import projects or credentials from a source checkout. Continue using your existing source launchers to see existing tasks. The source archive uses `start-en.cmd` and `start-zh.cmd` directly. Only the Windows package contains the installation manifest.
+
+## Failure diagnosis and recovery
+
+Open **Recovery** to inspect failures and interrupted runs. Review the affected tasks, remaining budget and tool launch limit. For eligible restricted Node tasks, confirmation retries only the chosen task and queues compatible blocked dependents after prerequisites pass. Independent successes stay intact. The service checks the base, attempt, tool and scope before retrying. A changed version or exhausted budget stops the request. Manual stops, no-change results, conflicts, other test policies and existing candidates require inspection. Recovery does not automatically spend a subscription. To exercise it without AI calls, run the local **Recovery** example, open **Recovery** and select **Resume tasks**.
+
+## Start from source
 
 On Windows, use Node.js 24.10 or newer and Git 2.51. Extract the source to a writable folder on a non-system drive. There are no npm runtime dependencies. Open `start-en.cmd` for English, `start-zh.cmd` or `start.cmd` for Chinese. You can also run `npm start` from the project folder.
 
@@ -23,21 +33,49 @@ The [English](http://127.0.0.1:18766/?lang=en) and [Chinese](http://127.0.0.1:18
 1. Open **Needs my input** and filter by project. Failed tasks show affected work and what can resume. Active and paused groups appear separately. Only matching, mutual revision links in one project and at the same commit fold into one chain. All tasks stay in history. Check any broken links.
 2. Choose **Check project** to inspect the commit, tools, common test entry points and declared dependencies. This reads committed files without running tests or installing packages. **Remember test mode** saves the project preference. AI lead uses restricted Node tests.
 3. Choose **Use goal lines** to populate editable acceptance criteria. Use up to 12 lines of 240 characters each. Include typical, boundary and failure cases. Criteria accompany planning, execution and review.
-4. Open **Acceptance** on the merged candidate. Choose test evidence, page evidence, a manual pass or a failure, record an observation and save each row. Test evidence requires a passing retest with counted passes. Page evidence requires a comparison for this revision. Verify relevance yourself. Missing or failed criteria block branch creation. Check again after reintegration or a revision.
+4. Open **Acceptance** on the merged candidate. Choose test evidence, page evidence, interaction evidence, a manual pass or a failure, record an observation and save each row. Test evidence requires a passing retest with counted passes. Page evidence requires a comparison for this revision. Verify relevance yourself. Missing or failed criteria block branch creation. Check again after reintegration or a revision.
 5. The report includes observations, page checks, the latest remote status and tool launch attempts with cumulative time for this group. Concurrent durations add up. Attempts do not measure cost. Check text and paths before sharing.
 
-### Lost responses and multiple tabs
+### Recovery after a disconnect
 
-- If the dispatch reply is lost, Qunzhou checks the local receipt once against the original input. This lookup cannot start a tool. If the outcome remains uncertain, check **Tasks** before resubmitting, especially during planning. Opening a new form generates a new request ID.
+- AI lead and manual AI plans record the goal, base commit and launch limit locally before the tool starts. After closing a tab, open [Recovery](http://127.0.0.1:18766/?lang=en#recovery). Stop the active plan, open the dispatched group or select **Review plan** to check a manual split. Looking up a receipt never launches a tool.
+- Restarts never replay a request. Reopen interrupted or failed drafts and grant fresh approval. Check saved assignments directly. Generating a missing plan again may use your subscription. Check the base if it changed. A lost dispatch reply triggers one receipt lookup. Check **Tasks** before resubmitting. A new form creates a new request ID.
 - Editing an outcome or observation marks it **Unsaved**. Changes survive switching views within the page. Save or discard them before delivery, report export or candidate replacement. Unsaved text lives in the current page’s memory. Save before reloading, switching language or closing the page. Other windows see saved records only.
 - Changes in another tab can invalidate older actions. Copy any unsaved text you need before discarding stale edits, then review the current version. Reports are checked again before export. Reload tabs left open across an upgrade.
+
+### Revision history and restore
+
+Open **History** in a task group to inspect candidate tests, saved checks, previews, reviews, report snapshots and local branch creation. Compare changes with the base or current candidate. Historical reports include the snapshot time and use the selected language. Identical consecutive exports share a snapshot. Changes discarded before this upgrade cannot be recovered.
+
+Choose **Restore as new group** and confirm the revision and test permissions. The repository must still be at the original base. Qunzhou reads the saved Git commit and preserves the original group, branch and checks. The copy uses the original test mode. Diff-only copies cannot be delivered. npm and Python tests may run project scripts. Verify the new group independently. Previous approvals, page evidence and delivery branches do not transfer. Opening the same snapshot again returns the existing copy.
+
+## Usage, routing and storage
+
+Open **Usage & storage** and select a Git project. **Daily budget** counts tool launches by local date. Leave it blank for unlimited launches, set 0 to pause new calls or enter 1–10000. Active calls continue. The lead checks its maximum before starting. Concurrent runs share the budget and recheck it at each launch.
+
+- Plans, tasks, repairs and reviews each count. A failed, stopped or interrupted attempt still uses one slot. The failure rate uses completed tool attempts, excluding stopped and interrupted calls. From 0.8.0 onward, a coding attempt that produces no new changes counts as a failure and is listed separately. Check task scope and write access before authorizing another attempt. A failing project test alone does not count as a tool failure. Totals start with 0.7.0. Token counts and subscription charges are unavailable.
+- **Suggest tools** uses local rules, tool availability, project load, failures today and the remaining budget. It favors Claude Code for copy and UI and Codex for implementation and tests. Review the suggested assignments and confirm separately. This step makes no model request.
+- **Prepare trial** creates a separate local checkout sample with a three-launch daily budget. Check both tools, then confirm the plan, one task and independent review if you want to spend subscription quota. Automatic repair starts off. Inspect the outcome before creating any branch.
+- **Scan storage** reads logical sizes in the local data folder for worktrees, screenshots, plan copies, samples, history ZIPs and the shared database. Open **Largest groups** for up to ten links to history. Links on disk are skipped. An incomplete scan is labeled. Scanning removes no files.
+
+## Project history archives
+
+1. Open **History archives** from **Usage & storage**, **Archived** or a project. Select one project and up to 50 idle groups. Filter by archived status or by 7, 30, 90 or 180 days without recorded activity. No background cleanup runs.
+2. Goals, tasks, test summaries, acceptance states and candidate snapshots are included. Code patches, page screenshots, review notes and acceptance text are separate options. **Preview archive** prepares a ZIP in memory. Check counts, size and how many groups will move. The limit is 32 MiB before and after compression. A newer preview replaces the previous one. After ten minutes or a change to a selected group, refresh and preview again.
+3. Choose **Save locally** and confirm. The app writes a new private ZIP in the displayed project folder under `archives`, then checks its SHA-256 before it can change group visibility. The ZIP is unencrypted. Review it before sharing. Private code or screen content may be present. No original file is deleted.
+4. Extract the ZIP into its own directory and open `index.html` offline. See `manifest.json` for the structured history and `SHA256SUMS.txt` for file digests. When included, each patch is relative to the group's original base. Check it against that base in a separate checkout. Do not apply all patches as a sequence.
+5. **Verify file** checks the stored ZIP. **Show in Tasks** returns the groups moved by that ZIP that are still eligible. It never replays a job or replaces a later decision. If the ZIP cannot be verified, inspect the original groups under **Archived**. The ZIP is a record for review. Keep a separate backup of the database and Git workspaces to recover the full application state.
 
 ### Try web review
 
 On **Tasks**, select **Web review**. After three tests pass, choose **Compare pages**. The 390 px baseline should overflow horizontally and hide checkout. The candidate should fit and show the button. Verify both criteria before creating an example branch.
 
 - Page comparison needs Chrome or Edge and a trusted local copy of `playwright-core` (tested with 1.57.0). Use an install resolvable by the project, set `QZ_PREVIEW_LIB` to the absolute package directory, or put that path on one line in `preview.local` beside the launchers. Set `QZ_PREVIEW_BROWSER` to select an executable by absolute path. The optional component is supplied separately. Other features work without it.
-- Enter an HTML path relative to the repository that exists in both commits. A CSS selector is optional. Isolated browser contexts read static Git files with scripts and external resources blocked. Images cover the initial 1366 × 850 and 390 × 844 viewports. The first matching element is checked for visibility and bounds. Check missing assets, occlusion, dynamic pages, sign-in and interactions separately.
+- Static comparisons keep scripts off. Use an HTML path present in both commits and an optional CSS selector. The first matching element is checked for visibility and bounds in the initial 1366 × 850 and 390 × 844 viewports.
+- Expand **Interaction check** and choose one to five steps. Step one uses the control selector above. Each step can clear an input or fill it with `QZ-INVALID` or `QZ-TEST`. The browser presses Enter on a unique visible control, checks a new visible result and optional text, then optionally checks again after reload. To verify navigation, enter a committed repository-relative HTML destination.
+- Choose **Use error and correction example** to test an invalid code, correct it and check the result after reload. Choose **Run interaction check** and approve scripts separately. All steps must pass at both widths.
+- **Interaction evidence** requires both candidate widths to pass. Confirm relevance to each criterion. A failed interaction blocks delivery for this candidate. Correct the selectors or expectation and rerun. Static screenshots cannot clear the failure. Images, selectors, expected text and history stay local. Keep secrets and personal information out of them.
+- Only enable scripts if you trust both revisions. Separate offline browser sessions load committed files with forms, popups and network access restricted. Do not use it for sign-in or real transactions. Browser isolation cannot replace a virtual machine.
 - After resolving review findings in a restricted Node project, select a point on a candidate image, describe the change and confirm the revision. The coding tool receives coordinates and text. Images stay under `proofs` in local data. Recapturing clears earlier page evidence and keeps prior files on disk. Code review remains available if capture fails.
 
 ## Check local tools
@@ -103,9 +141,21 @@ On **New task**, enter the absolute path to a trusted local Git repository. Load
 
 ## Mobile and Slack
 
-**Mobile review** — Under **Connections**, choose one project and generate a one-time link. Pairing starts a separate listener at `127.0.0.1:18767`. Use an existing trusted tunnel from the same loopback port on your phone to the desktop mobile port. Alternatively, use a controlled HTTPS proxy to the mobile port only. Preserve the original Host and set `QZ_PHONE_ORIGIN` to the HTTPS origin without a trailing slash. Qunzhou does not set up tunnels, firewall rules or certificates. Keep links and sessions private. A link is valid once for five minutes and grants one device access for one hour. The phone can read tasks and patches for one project, add notes and send drafts. It cannot create branches. Revocation blocks future access and cannot retract content already viewed.
+**Connect via USB** — Install Android Platform Tools and make ADB available on your PATH. Connect one trusted Android phone via USB, authorize debugging and unlock the phone. Select a project under **Connections**, choose **Connect via USB** and confirm. Select a browser on the phone if prompted. USB opens the project for viewing tasks, diffs, drafts and notes. Direct runs, controls and retries remain off. This path requires the local mobile listener and is unavailable with a configured HTTPS mobile origin.
 
-**Mobile controls** — Disabled by default. A separately confirmed grant lets the paired phone pause new work, resume or stop active groups within one project. Direct dispatch is a separate permission. Resuming authorized work may use your subscription. A phone cannot accept reviews or create branches. Refresh for current status. Stale commands are rejected. Replacement or revocation ends further access for the previous session.
+The connection uses a temporary reverse rule for the mobile port only. Revoke access before unplugging. Qunzhou attempts cleanup on revocation, expiry or normal shutdown. If cleanup cannot be confirmed, reconnect the original device and click **Clear USB forwarding**. After a crash, check the mapping manually and remove only your own rule. The separate QR flow below supports optional elevated permissions.
+
+**Mobile command center** — Under **Connections**, choose a project and click **Create pairing code**. Check the project and permissions beside the QR code. Scan it with a trusted local reader or open the one-time link in the phone browser. Qunzhou creates the code locally. Do not share the image or link, use an online scanner or include it in a screenshot. Scanning opens the link. Set up a trusted path first. Pairing starts a separate listener at `127.0.0.1:18767`. Use an existing trusted tunnel from the same loopback port on your phone to the desktop mobile port. Alternatively, use a controlled HTTPS proxy to the mobile port only. Preserve the original Host and set `QZ_PHONE_ORIGIN` to the HTTPS origin without a trailing slash. QR mode does not set up tunnels, firewall rules or certificates. Keep links and sessions private. A link is valid once for five minutes and grants one device access for one hour. The phone can read tasks and patches for one project, add notes and send drafts. It cannot create branches. Revocation blocks future access and cannot retract content already viewed.
+
+**Mobile controls** — Disabled by default. A separately confirmed grant lets the paired phone pause new work, resume or stop active groups within one project. Direct dispatch is a separate permission. Resuming authorized work may use your subscription. A phone cannot accept reviews or create branches. Stale commands are rejected. Replacement or revocation ends further access for the previous session.
+
+**Android USB** — For a trusted Android device with USB debugging enabled, verify the intended authorized device in `adb devices`. When using the default mobile port, check `adb -s SERIAL reverse --list`, then use `adb -s SERIAL reverse --no-rebind tcp:18767 tcp:18767` only if the port is free. Replace SERIAL with the selected device ID. Open the one-time mobile link on that device. Keep the desktop port private. Revoke pairing when finished and remove only your own mapping with `adb -s SERIAL reverse --remove tcp:18767`.
+
+**Language and drafts** — Use the mobile language button to switch in place. The current session, unsent draft and note text are retained. Use the in-page refresh button. Some older browsers lose their session on a full reload or when closing a tab. If needed, revoke the previous pairing and generate a new link. The mobile view was tested on Android 9 with WebView 71.
+
+**Connection status** — The desktop shows whether a paired phone requested the task list within 30 seconds. A background browser may pause requests. A quiet page does not revoke access. If a previously paired session loses its connection while loading, restore the connection and choose **Reconnect**. This only reloads tasks. An uncertain initial exchange requires a new link.
+
+**Alerts and retries** — The foreground page watches the latest 20 unarchived groups. It shows running, queued and ready task counts and groups needing attention. Progress means ready tasks out of the total. The server answers when the project changes or after about 12 seconds. Loss of connectivity triggers read-only retries. Keep typing or reading a diff while the summary changes. Refresh the details in the page when ready. Tap an alert to jump to its group. New alerts appear in the page. If supported, turn on vibration for this session. There are no background push notifications. Direct runs, controls and retries require explicit grants on the desktop. Check the group, task, version, tool, direct runs left and daily budget before confirming. Only retry an eligible failed task using the paired tool and base commit, with restricted Node tests and no candidate. It shares the five direct runs and the project budget. Stale or revoked requests are refused.
 
 **Slack** — Optionally enable [Socket Mode](https://docs.slack.dev/apis/events-api/using-socket-mode/) on your app, use an app token with `connections:write`, subscribe to `app_mention` with `app_mentions:read` and add the app to the intended channel. Provide the following through the service environment only. Keep the values out of source, screenshots, command history and shared documents.
 
@@ -137,4 +187,4 @@ Run `npm test`. The suite creates separate repositories under `.working/tests` a
 
 ## Background
 
-Feature research included [stablyai/orca](https://github.com/stablyai/orca) and its [MIT license](https://github.com/stablyai/orca/blob/main/LICENSE). Qunzhou is independently implemented. This package contains no Orca source, brand assets or services. Install or configure Codex CLI, Claude Code, Git, Node.js and Slack separately as needed. Qunzhou uses [Community License 1.0](LICENSE). External tools and services retain their own terms.
+Feature research included [stablyai/orca](https://github.com/stablyai/orca) and its [MIT license](https://github.com/stablyai/orca/blob/main/LICENSE). Qunzhou is independently implemented. This package contains no Orca source, brand assets or services. Install or configure Codex CLI, Claude Code, Git, Node.js and Slack separately as needed. Original changes in this version use [Community License 1.0](LICENSE). External tools and services retain their own terms.

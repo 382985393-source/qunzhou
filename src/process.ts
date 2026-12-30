@@ -29,7 +29,7 @@ export function environment(role:'git'|'test'|'agent') {
 
 export type Tool = { bin:string, args:string[] }
 export type Engine = 'codex'|'claude'|'lab'|'git'
-export function locate(name:'codex'|'claude'|'git'|'python'|'npm'):Tool|undefined {
+export function locate(name:'codex'|'claude'|'git'|'python'|'npm'|'adb'):Tool|undefined {
   const names = windows ? [name+'.exe',name+'.cmd'] : [name]
   for (const dir of (process.env.PATH||'').split(windows?';':':')) {
     const clean = dir.replace(/^"|"$/g,'')

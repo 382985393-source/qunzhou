@@ -53,6 +53,7 @@ export function reviewAllowed(b:Batch,c:Candidate,engine:unknown,tools:Record<Co
     b.tasks[i].after.forEach(inspect)
   }
   c.selected.forEach(inspect)
+  if(b.restored?.authors.includes(engine))return false
   return ![...visited].some(i=>b.tasks[i].engine===engine)
 }
 

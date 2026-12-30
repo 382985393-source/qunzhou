@@ -4,9 +4,9 @@
 
 Copyright (c) 2026 Qunzhou Contributors
 
-署名位置为「设备与连接」及手机审查页底部。免费分享或分发修改版时保留原项目名、版权、[社区许可 1.0](LICENSE) 和本文件。修改版须标注为非官方，列出修改方和变更。不得冒充官方。项目名与 Logo 仅用于来源说明或在原版中如实保留。
+署名位置为「设备与连接」及手机指挥中心底部。免费分享或分发修改版时保留原项目名、版权、[社区许可 1.0](LICENSE) 和本文件。修改版须标注为非官方，列出修改方和变更。不得冒充官方。项目名与 Logo 仅用于来源说明或在原版中如实保留。
 
-Attribution appears in Connections and the mobile review footer. Keep the project credit, copyright, [Community License 1.0](LICENSE) and this notice when sharing or distributing changes. Mark forks as unofficial and identify the modifier and changes. Do not imply endorsement. Use names and logos only for accurate attribution as permitted by the license or within unmodified official copies.
+Attribution appears in Connections and the mobile command center footer. Keep the project credit, copyright, [Community License 1.0](LICENSE) and this notice when sharing or distributing changes. Mark forks as unofficial and identify the modifier and changes. Do not imply endorsement. Use names and logos only for accurate attribution as permitted by the license or within unmodified official copies.
 
 ## 历史版本 / Earlier versions
 
@@ -37,3 +37,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## 二维码组件 / QR component
+
+随包的 `vendor/qrcode.mjs` 来自 qrcode-generator 2.0.4，仅在本机生成配对图，保留独立的 [MIT 声明](vendor/qrcode-LICENSE.txt)。
+
+The bundled file `vendor/qrcode.mjs` is qrcode-generator 2.0.4. It generates pairing codes locally and retains its [MIT notice](vendor/qrcode-LICENSE.txt).

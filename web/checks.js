@@ -4,7 +4,7 @@ import { L } from './lang.js'
 // Drafts stay in this page only. A newer candidate or evidence version must not
 // inherit an edit made against a different snapshot, even at the same SHA.
 const drafts=new Map()
-const locks=new Set(['deliver','summary','integrate','retry','feedback','follow','reviseProof','archive','preview','review','acceptReview'])
+const locks=new Set(['restore','historyReport','runInteraction','deliver','summary','integrate','retry','feedback','follow','reviseProof','archive','preview','review','acceptReview'])
 const stale=L('其他页面已更新。请核对最新记录，旧草稿不能直接保存。','Records changed elsewhere. Review the latest version before re-entering your edits.')
 const unsaved=L('请先保存或放弃验收修改。','Save or discard your acceptance edits first.')
 const matches=(draft,b)=>draft.key===b.candidate?.key&&draft.version===b.candidate?.evidenceKey&&

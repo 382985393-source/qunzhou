@@ -10,7 +10,7 @@ const reasons={
   remote:L('核对 GitHub 反馈','Check GitHub feedback'),held:L('已暂停','Paused'),
   stopped:L('已停止','Stopped'),blocked:L('检查后续任务','Check dependent task')
 }
-const labels={test:L('测试证据','Test evidence'),screen:L('页面证据','Page evidence'),
+const labels={interaction:L('交互证据','Interaction evidence'),test:L('测试证据','Test evidence'),screen:L('页面证据','Page evidence'),
  manual:L('人工通过','Manual pass'),fail:L('未通过','Failed'),clear:L('未核对','Unverified')}
 const remoteStates={failed:L('检查失败','Checks failed'),changes:L('要求修改','Changes requested'),
  comment:L('有评审意见','Review comments'),ok:L('检查通过','Checks passed'),pending:L('检查未结束','Checks pending'),unknown:L('缺少检查结果','No verified checks')}
@@ -68,10 +68,14 @@ export function requirements(d){
     <label class="tick"><input type="checkbox" id="rememberMode" ${d.remember?'checked':''}>${L('记住测试方式','Remember test mode')}</label></div>
     ${notes.length?`<p class="muted" role="status">${notes.join(' · ')}</p>`:''}</section>`
 }
-export const complete=b=>!b.criteria?.length||b.criteria.every((_,i)=>{
+const flowPassed=p=>!!p?.interaction&&p.frames.length===4&&[1,3].every(i=>p.frames[i].outcome==='pass'&&!p.frames[i].missing&&
+  (!p.frames[i].steps&&!p.interaction.more?.length||p.frames[i].steps?.length===1+(p.interaction.more?.length||0)&&p.frames[i].steps.every(x=>x==='pass')))
+const outcomes={navigation:L('跳转不符','Navigation failed'),pass:L('交互通过','Interaction passed'),field:L('输入框不可用','Input unavailable'),control:L('控件不可操作','Control unavailable'),
+ unchanged:L('操作前已满足','Already matched'),result:L('结果不符','Result mismatch'),reload:L('刷新后不符','Lost after reload'),blocked:L('脚本异常或资源受阻','Script error or blocked resource')}
+export const complete=b=>(!b.candidate?.preview?.interaction||flowPassed(b.candidate.preview))&&(!b.criteria?.length||b.criteria.every((_,i)=>{
   const c=b.candidate,e=c?.evidence?.[i]
   return e&&e.type!=='fail'&&e.sha===c.rev?.sha
-})
+}))
 export const identity=b=>({id:b.id,key:b.candidate.key,sha:b.candidate.rev.sha,preview:b.candidate.preview?.key,evidenceKey:b.candidate.evidenceKey})
 export function acceptanceReport(b,quote){
   const c=b.candidate,p=c.preview,r=c.remote
@@ -82,6 +86,9 @@ export function acceptanceReport(b,quote){
     }),
     ...(!b.criteria?.length?[L('- 未设置验收条件','- No criteria specified')]:[]),
     ...(p?[L('- 页面 ','- Page ')+quote(p.path)+' · '+quote(p.selector),...p.frames.map((f,i)=>'- '+describeFrame(f,i))]:[]),
+    ...(p?.interaction?[{...p.interaction,button:p.selector},...p.interaction.more||[]].map((v,n)=>
+      L('- 交互检查 ','- Interaction ')+(n+1)+' · '+quote([v.field,v.field?values[v.value||'test']:'',v.button,v.page,v.result,v.expected].filter(Boolean).join(' → '))+
+      (v.reload?L(' · 刷新复查',' · Reload checked'):'')):[]),
     ...(r?['- PR #'+r.number+' · '+remoteStates[r.status]+' · '+dates(r.at)+(r.offline?L(' · 已过期',' · stale'):'')]:[]),
     ...(b.usage?[L('- 本组工具启动尝试 ','- Group launch attempts ')+b.usage.runs+' · '+elapsed(b.usage.ms)]:[])]
 }
@@ -89,14 +96,69 @@ function describeFrame(f,i){
   return (i%2?L('候选','Candidate'):L('基线','Base'))+' '+f.width+' × '+f.height+' · '+
     (f.overflow?L('横向溢出','Horizontal overflow'):L('宽度正常','Fits width'))+
     (f.visible===undefined?'':' · '+(f.visible?L('控件可见','Control visible'):L('控件未完整显示','Control not fully visible')))+
+    (f.steps?' · '+f.steps.map((x,n)=>'#'+(n+1)+' '+outcomes[x]).join(' / '):f.outcome?' · '+outcomes[f.outcome]:'')+
     (f.missing?' · '+L('未加载资源 ','Unavailable assets ')+f.missing:'')
+}
+const values={test:'QZ-TEST',invalid:'QZ-INVALID',empty:L('清空','Clear')}
+function interactionFields(p,demo){
+  const f=p?.interaction
+  const input=(id,label,value)=>`<label>${label}<input id="${id}" maxlength="150" value="${esc(value)}"></label>`
+  const count=(f?.more?.length||0)+1
+  const rows=Array.from({length:5},(_,n)=>{
+    const k=n||'',a=n?f?.more?.[n-1]:f
+    const sample=demo&&!n
+    return `<div class="flowStep" data-step="${n}" ${n>=count?'hidden':''}>
+      <div class="logMeta"><strong>${L('步骤 ','Step ')}${n+1}</strong>${n?'':L('使用上方控件选择器','Uses the control selector above')}</div>
+      <div class="interactionGrid">
+      ${n?input('flowButton'+k,L('控件 CSS','Control CSS'),a?.button):''}
+      ${input('flowField'+k,L('输入框 CSS · 可选','Input CSS · optional'),a?.field??(sample?'#code':''))}
+      <label>${L('测试输入','Test input')}<select id="flowValue${k}">${Object.entries(values).map(([value,label])=>`<option value="${value}" ${value===a?.value?'selected':''}>${label}</option>`).join('')}</select></label>
+      ${input('flowPage'+k,L('跳转路径 · 可选','Destination · optional'),a?.page)}
+      ${input('flowResult'+k,L('结果 CSS','Result CSS'),a?.result??(sample?'#result':''))}
+      ${input('flowExpected'+k,L('包含文字 · 可选','Contains · optional'),a?.expected??(sample?L('测试码有效','Code accepted'):''))}
+      </div><label class="tick"><input type="checkbox" id="flowReload${k}" ${(a?.reload??sample)?'checked':''}>${L('刷新后再检查','Check after reload')}</label>
+      </div>`
+  }).join('')
+  return `<details class="interactionForm" ${f?'open':''}><summary>${L('交互验收','Interaction check')}</summary>
+    <p class="muted">${L('每步按回车后检查结果。跨页请填写仓库内的 HTML 相对路径。','Press Enter at each step and check the result. Use a repository-relative HTML path for navigation.')}</p>
+    <div class="row flowCount"><label>${L('步骤数','Steps')} <select id="flowCount">${[1,2,3,4,5].map(n=>`<option ${n===count?'selected':''}>${n}</option>`).join('')}</select></label>
+      ${demo?`<button class="compact" data-do="twoSteps">${L('填入错误与纠正示例','Use error and correction example')}</button>`:''}</div>
+    ${rows}
+    <button data-do="runInteraction">${L('运行交互检查','Run interaction check')}</button></details>`
+}
+export function showSteps(){
+  const count=+$('#flowCount').value
+  for(const el of document.querySelectorAll('.flowStep'))el.hidden=+el.dataset.step>=count
+}
+export function twoSteps(){
+  $('#flowCount').value='2'
+  $('#selector').value=$('#flowButton1').value='#checkout'
+  $('#flowField').value=$('#flowField1').value='#code'
+  $('#flowResult').value=$('#flowResult1').value='#result'
+  $('#flowPage').value=$('#flowPage1').value=''
+  $('#flowValue').value='invalid';$('#flowValue1').value='test'
+  $('#flowExpected').value=L('测试码无效','Invalid code')
+  $('#flowExpected1').value=L('测试码有效','Code accepted')
+  $('#flowReload').checked=false;$('#flowReload1').checked=true
+  showSteps()
+}
+export function steps(){
+  const [first,...more]=Array.from({length:+$('#flowCount').value},(_,n)=>{
+    const k=n||''
+    const selector=n?$('#flowButton'+k).value.trim():$('#selector').value.trim()
+    const result=$('#flowResult'+k).value.trim()
+    if(!selector||!result)throw new UiError('#'+(n+1)+L(' 请填写控件和结果选择器。',' Enter control and result selectors.'))
+    return {button:selector,result,field:$('#flowField'+k).value.trim(),expected:$('#flowExpected'+k).value.trim(),
+      value:$('#flowValue'+k).value,page:$('#flowPage'+k).value.trim(),reload:$('#flowReload'+k).checked}
+  })
+  return {...first,more,confirm:true}
 }
 export function evidenceView(b,data){
   const c=b.candidate,p=c.preview,r=c.remote
   const editable=!b.archived&&!c.branch&&!b.busy&&!c.followId
   const criteria=(b.criteria||[]).map((v,i)=>{
     const e=c.evidence?.[i]
-    const types=['clear','manual','fail',...(c.report?.count&&c.report.status==='pass'?['test']:[]),...(p?['screen']:[])]
+    const types=['clear','manual','fail',...(c.report?.count&&c.report.status==='pass'?['test']:[]),...(p?['screen']:[]),...(flowPassed(p)?['interaction']:[])]
     return `<section class="proofRow"><strong>${i+1}. ${esc(v)}</strong><span class="${e?.type==='fail'?'dangertext':'muted'}">${labels[e?.type||'clear']}</span>
       ${editable&&c.stage==='ready'?`<div class="proofFields"><select id="etype${i}" aria-label="${L('状态','Status')} ${i+1}">${types.map(k=>`<option value="${k}" ${e?.type===k?'selected':''}>${labels[k]}</option>`).join('')}</select>
         <input id="enote${i}" maxlength="600" aria-label="${L('验收说明','Evidence')} ${i+1}" placeholder="${L('用例名称或核对结果','Test name or observation')}" value="${esc(e?.note)}">
@@ -110,10 +172,11 @@ export function evidenceView(b,data){
   return `<div class="checks">
     ${criteria||`<p class="muted">${L('未设置逐条验收条件。','No individual criteria set.')}</p>`}
     ${p||editable?`<section><h3>${L('网页对比','Page comparison')}</h3>
-      <p class="muted">${L('静态 HTML 和 CSS，脚本关闭。两版使用同一路径。','Static HTML and CSS with scripts off. Use one path for both versions.')}</p>
+      <p class="muted">${L('生成对比时关闭脚本。交互检查需另行确认。','Page comparisons disable scripts. Interaction checks require separate approval.')}</p>
       ${editable&&data.preview?`<div class="proofFields"><input id="pagePath" aria-label="HTML" value="${esc(p?.path||(b.scenario==='web'?L('index.html','en.html'):'index.html'))}" maxlength="300">
-      <input id="selector" maxlength="150" aria-label="CSS" placeholder="${L('可选 CSS 选择器','Optional CSS selector')}" value="${esc(p?.selector??(b.scenario==='web'?'#checkout':''))}">
-      <button data-do="preview">${L('生成对比','Compare pages')}</button></div>`:!data.preview&&editable?`<p>${L('请安装预览组件和浏览器。','Install the preview component and browser.')}</p>`:''}
+      <input id="selector" maxlength="150" aria-label="CSS" placeholder="${L('控件 CSS 选择器','Control CSS selector')}" value="${esc(p?.selector??(b.scenario==='web'?'#checkout':''))}">
+      <button data-do="preview" ${p?.interaction&&!flowPassed(p)?'disabled':''}>${L('生成对比','Compare pages')}</button></div>${interactionFields(p,b.scenario==='web')}`:!data.preview&&editable?`<p>${L('请安装预览组件和浏览器。','Install the preview component and browser.')}</p>`:''}
+      ${p?.interaction?`<p class="flowResult ${flowPassed(p)?'':'failed'}">${flowPassed(p)?L('候选两种宽度均通过','Candidate passed at both widths'):L('交互未通过，请重新检查后再交付','Interaction failed. Rerun before delivery.')} · ${esc(p.interaction.result)} ${p.interaction.reload?L(' · 含刷新',' · Includes reload'):''}</p>`:''}
       ${p?`<p class="muted">${esc(p.path)} · ${dates(p.at)}${revision?L(' · 选中候选截图可标注位置',' · Select a point in a candidate image to annotate'):''}</p>`:''}${pair}</section>`:''}
     ${revision?`<section><label>${L('返工草稿','Revision draft')}<textarea rows="3" id="visualNote" maxlength="1600"></textarea></label>
       <div class="row">${choices.map(k=>`<button data-do="reviseProof" data-key="${k}">${engines[k]} ${L('修复','· Fix')}</button>`).join('')||L('请启用其他编程工具。','Enable another coding tool.')}</div></section>`:''}

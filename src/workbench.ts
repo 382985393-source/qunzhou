@@ -1,3 +1,9 @@
+import { diagnose } from './remedy.ts'
+import { Archives } from './archives.ts'
+import { inventory } from './storage.ts'
+import { allowance, usage, setBudget, metered, recommend, localDay, type Launch } from './meter.ts'
+import { passedInteraction } from './interaction.ts'
+import { record, version, versionList, versionDetail } from './history.ts'
 import { previewEnabled,captureSite,screen } from './preview.ts'
 import { github,pullStatus } from './connectors.ts'
 import { acceptanceDone, decisions, relationships } from './decisions.ts'
@@ -7,10 +13,10 @@ import { createHash } from 'node:crypto'
 import { join, basename } from 'node:path'
 import { existsSync } from 'node:fs'
 import { check, input, locate, ask, safeError, verify, type TestMode } from './process.ts'
-import { git, branches, capture, checkout, combine, importBranch, inspect, patch, publishLocal, sensitive, snapshot, traceChanges, type Revision } from './git.ts'
+import { git, branches, capture, checkout, combine, importBranch, inspect, patch, revision, publishLocal, sensitive, snapshot, traceChanges, type Revision } from './git.ts'
 import { addBoundaryCase, example, cases, seed, seedWeb, type Scenario } from './lab.ts'
 import { overlaps, planItems, planPrompt, readPlan, workerPrompt, type Assignment } from './plan.ts'
-import { Store, id, type Batch, type Task, type Project } from './store.ts'
+import { Store, id, type Batch, type Task, type Project, type Planning } from './store.ts'
 import { flow, followers, retryBarrier, ready as hasPass, running, busy, leafIndices } from './flow.ts'
 
 import { settings, canRepair, checkRepair, repairHint, reviewAllowed, reviewInput, reviewPrompt,
@@ -56,24 +62,40 @@ function mode(value:unknown,trust:unknown):TestMode {
 export class Workbench {
   home:string
   store:Store
+  archives:Archives
   tools={codex:!!locate('codex'),claude:!!locate('claude'),git:!!locate('git'),npm:!!locate('npm'),python:!!locate('python')}
   controllers=new Map<string,AbortController>()
   pending=new Set<string>()
   invoke:typeof ask
   paused=false
+  checked:Record<string,string>={}
   constructor(home:string, invoke=ask){
     this.home=home;this.invoke=invoke;this.store=new Store(home)
+    this.archives=new Archives(home,this.store,this.pending)
   }
   get state(){return this.store.state}
+  recoveryIssues(b:Batch){
+    if(!b.tasks.some(t=>['failed','blocked','cancelled'].includes(t.stage))&&
+      !['failed','cancelled'].includes(b.candidate?.stage||'')&&
+      !['failed','cancelled'].includes(b.candidate?.review?.status||''))return []
+    const baseline=existsSync(join(this.repo(b),'refs','heads','main'))
+    return diagnose(b,baseline,this.tools,usage(this.state,b.project).remaining)
+  }
   get view(){
     const batches=this.state.batches.map(b=>{
       let candidate=b.candidate
       const r=candidate?.remote
       if(candidate&&r&&r.binding!==github(this.project(b.project))?.binding)candidate={...candidate,remote:{...r,offline:true}}
-      return {...b,candidate,changeKey:changeKey(b),flow:flow(b),overlap:competingFiles(b),busy:busy(b)}
+      return {...b,candidate,diagnoses:this.recoveryIssues(b),versionCount:this.state.versions?.[b.id]?.length||0,changeKey:changeKey(b),flow:flow(b),overlap:competingFiles(b),busy:busy(b)}
     })
     const {rows,hidden,broken}=decisions(batches,b=>(b as typeof batches[number]).overlap.length>0)
-    return {actions:rows,preview:previewEnabled(),github:this.state.projects.find(p=>github(p))?.id,
+    const plans=this.state.plans||[]
+    const resumed=new Set(plans.map(p=>p.nonce))
+    const recovery=plans.filter(p=>!resumed.has('resume-'+p.key)).map(({key,created,project,head,goal,engine,ceiling,lead,status,items,batch})=>
+      ({key,created,project,head,goal,engine,ceiling,lead:!!lead,status,hasItems:!!items,batch}))
+    const day=localDay()
+    return {day,meters:Object.fromEntries(this.state.projects.filter(p=>!p.lab).map(p=>[p.id,usage(this.state,p.id,day)])),
+      checked:this.checked,recovery,actions:rows,preview:previewEnabled(),github:this.state.projects.find(p=>github(p))?.id,
       tick:this.store.tick, tools:this.tools,
       projects:this.state.projects, drafts:this.state.drafts.map(({pair,...d})=>d),
       capacity:{used:this.controllers.size,limit:4},
@@ -108,13 +130,7 @@ export class Workbench {
     this.store.save()
     return old||p
   }
-  async invokeMeasured(usage:NonNullable<Batch['usage']>|undefined,...args:Parameters<typeof ask>){
-    const start=Date.now()
-    if(usage)usage.runs++
-    try{return await this.invoke(...args)}
-    finally{if(usage)usage.ms+=Date.now()-start}
-  }
-  async plan(x:Fields,en=false,max=8,usage?:Batch['usage']){
+  async plan(x:Fields,en=false,max=8,usage?:Batch['usage'],job?:Planning){
     check(x.confirm===true && ['codex','claude'].includes(x.engine),'请确认使用本机编程工具。')
     const p=this.project(x.project)
     const goal=withCriteria(privateText(x.goal,3600,'目标'),criteria(x.criteria),en)
@@ -126,17 +142,92 @@ export class Workbench {
     try {
       const {root,head}=await inspect(p.root)
       check(!x.head||x.head===head,'基线已变动，请重新检查项目。')
-      const dir=join(this.home,'plans',id())
+      const folder=id()
+      if(job){job.folder=folder;this.store.save()}
+      const dir=join(this.home,'plans',folder)
       const repo=join(dir,'base.git'), work=join(dir,'read')
       await snapshot(repo,root,head)
       await checkout(repo,work,head)
       check(!ctrl.signal.aborted,'已停止。')
-      const out=await this.invokeMeasured(usage,x.engine,work,planPrompt(goal,en,max),ctrl.signal,true)
+      const {value:items}=await metered(this.store,async(...args)=>{
+        const out=await this.invoke(...args)
+        check(!ctrl.signal.aborted,'已停止。')
+        const parsed=readPlan(out,x.engine)
+        check(parsed.length<=max,'计划超出任务上限，未派发。')
+        return parsed
+      },p.id,'plan',usage,undefined,x.engine,work,planPrompt(goal,en,max),ctrl.signal,true)
       check(!ctrl.signal.aborted,'已停止。')
-      const items=readPlan(out,x.engine)
-      check(items.length<=max,'计划超出任务上限，未派发。')
       return {items,head}
     } finally {this.controllers.delete(key);this.store.tick++;this.pump()}
+  }
+  private reserve(x:Fields,command?:Command){
+    const p=this.project(x.project)
+    const nonce=input(x.nonce,64,'本次派发标识')
+    const goal=privateText(x.goal,3600,'目标')
+    const engine=x.engine
+    check(/^[a-z0-9-]{12,64}$/.test(nonce),'无效的派发标识。')
+    check(!p.lab&&x.confirm===true&&(engine==='codex'||engine==='claude'),'请确认使用本机编程工具。')
+    check(x.head===p.head,'基线已变动，请重新检查项目。')
+    const plans=this.state.plans??=[]
+    check(!plans.some(a=>a.project===p.id&&a.status==='planning'),'该项目正在规划，请在恢复中心核对。')
+    check(!this.controllers.has('plan-'+p.id)&&
+      this.controllers.size<4,'该项目暂时无法拆分。')
+    check(!Object.hasOwn(this.state.receipts,nonce)&&!plans.some(a=>a.nonce===nonce),
+      '此规划已受理，请在恢复中心核对。')
+    allowance(this.state,p.id,command?.ceiling??1)
+    const job:Planning={key:id(),created:Date.now(),nonce,signature:requestHash(x),project:p.id,head:p.head,
+      goal,criteria:criteria(x.criteria),engine,limit:command?Number(x.limit??2):2,ceiling:command?.ceiling??1,
+      lead:command?{max:command.max,repair:command.repair,cross:!!command.reviewer}:undefined,
+      status:'planning',draft:x.draft?input(x.draft,64,'任务'):undefined}
+    plans.unshift(job)
+    try{this.store.save()}catch(e){plans.shift();throw e}
+    return job
+  }
+  private previousPlan(x:Fields){
+    const job=this.state.plans?.find(a=>typeof x.nonce==='string'&&a.nonce===x.nonce.trim())
+    if(job)check(job.signature===requestHash(x),'提交内容有变化或无法核实，请先在任务台核对原任务。')
+    return job
+  }
+  async manualPlan(x:Fields,en:boolean){
+    const job=this.previousPlan(x)
+    if(job){
+      check(!job.lead&&job.items&&job.status==='planned','此规划已受理，请在恢复中心核对。')
+      return {head:job.head,items:job.items,nonce:'resume-'+job.key}
+    }
+    check(typeof x.nonce==='string'&&!this.pending.has(x.nonce.trim()),'正在派发，请稍候。')
+    if(x.draft)check(this.state.drafts.some(d=>d.id===x.draft&&(!d.project||d.project===x.project||this.project(d.project).lab)),
+      '草稿已被处理或项目不匹配，请重新打开收件箱。')
+    const saved=this.reserve(x)
+    try{
+      const result=await this.plan(x,en,8,undefined,saved)
+      saved.items=result.items
+      saved.status='planned'
+      this.store.save()
+      return {...result,nonce:'resume-'+saved.key}
+    }catch(e){
+      saved.status=saved.status==='stopped'?'stopped':'failed'
+      this.store.save()
+      throw e
+    }
+  }
+  stopPlan(x:Fields){
+    const job=this.state.plans?.find(p=>p.project===x.project&&p.status==='planning'&&
+      (x.key!==undefined?p.key===x.key:p.nonce===x.nonce))
+    const ctrl=this.controllers.get('plan-'+this.project(x.project).id)
+    check(job&&ctrl,'规划已变化，请在恢复中心核对。')
+    ctrl.abort()
+    job.status='stopped'
+    this.store.save()
+  }
+  openPlan(x:Fields){
+    const job=this.state.plans?.find(p=>p.key===x.key)
+    check(job&&job.status!=='planning'&&!job.batch,'规划已变化，请在恢复中心核对。')
+    const nonce='resume-'+job.key
+    check(!this.state.plans?.some(p=>p.nonce===nonce)&&!Object.hasOwn(this.state.receipts,nonce),
+      '此规划已受理，请在恢复中心核对。')
+    check(this.project(job.project).head===job.head,'基线已变动，请重新检查项目。')
+    return {project:job.project,head:job.head,goal:job.goal,criteria:job.criteria?.join('\n'),engine:job.engine,
+      draft:job.draft,items:job.items||[],lead:!!job.lead&&!job.items,...job.lead,limit:job.limit,nonce}
   }
   receipt(x:Fields){
     const nonce=input(x.nonce,64,'本次派发标识')
@@ -148,7 +239,12 @@ export class Workbench {
   async start(x:Fields,en=false,allowed?:()=>boolean){
     const receipt=this.receipt(x)
     if(receipt)return receipt
+    check(!this.previousPlan(x),'此规划已受理，请在恢复中心核对。')
     const nonce=x.nonce.trim(),signature=requestHash(x)
+    const resumed=this.state.plans?.find(p=>'resume-'+p.key===nonce)
+    if(resumed)check(!resumed.batch&&resumed.status!=='planning'&&resumed.project===x.project&&
+      resumed.head===x.head&&resumed.draft===x.draft,'规划已变化，请在恢复中心核对。')
+    let planning:Planning|undefined
     check(!this.pending.has(nonce),'正在派发，请稍候。')
     const draftKey=x.draft?'working-draft-'+input(x.draft,64,'任务'):undefined
     check(!draftKey||!this.pending.has(draftKey),'正在派发，请稍候。')
@@ -192,7 +288,10 @@ export class Workbench {
           check(x.refs===undefined && x.items===undefined && x.test==='node' && x.head===p.head &&
             !this.paused && this.state.batches.filter(b=>busy(b)).length<10,'请检查项目、队列和受限测试设置。')
           command=settings(x.engine,x.command,this.tools)
-          const plan=await this.plan(x,en,command.max,usage)
+          planning=this.reserve(x,command)
+          const plan=await this.plan(x,en,command.max,usage,planning)
+          planning.items=plan.items
+          this.store.save()
           check(plan.head===x.head,'基线已变动，请重新检查项目。')
           items=planItems(plan.items)
         }else if(x.refs!==undefined){
@@ -210,6 +309,7 @@ export class Workbench {
       }
       const {root,head,branch}=await inspect(p.root)
       checkDraft()
+      if(!scenario&&!command&&x.refs===undefined)allowance(this.state,p.id,items.length)
       check(!allowed||(allowed()&&x.head===head),'手机授权或项目基线已变化，请重新配对。')
       check(!x.head || x.head===head,'基线已变动，请重新检查项目。')
       check(!sensitive(branch),'请检查当前分支名称。')
@@ -227,6 +327,9 @@ export class Workbench {
       }
       if(x.auto===true && test==='node' && items.length>1)b.autoPending=true
       if(en)b.englishExample=true
+      const previous=resumed?.status
+      if(planning){planning.batch=b.id;planning.status='dispatched'}
+      if(resumed){resumed.batch=b.id;resumed.status='dispatched'}
       this.state.batches.unshift(b)
       this.state.receipts[nonce]=b.id
       const hashes=this.state.requestHashes??={}
@@ -237,17 +340,32 @@ export class Workbench {
         this.state.batches.shift()
         delete this.state.receipts[nonce]
         delete hashes[nonce]
+        if(planning)delete planning.batch
+        if(resumed){delete resumed.batch;resumed.status=previous!}
         this.state.drafts=before.drafts
         p.head=before.head;p.branch=before.branch;p.test=before.test
         throw e
       }
       void this.prepare(b,root)
       return {id:b.id}
+    } catch(e){
+      if(planning&&!planning.batch){
+        if(planning.status!=='stopped')planning.status='failed'
+        this.store.save()
+      }
+      throw e
     } finally {this.pending.delete(nonce);if(draftKey)this.pending.delete(draftKey)}
   }
   async prepare(b:Batch,root:string){
     try {
       await snapshot(this.repo(b),root,b.head)
+      if(b.restored){
+        const source=this.batch(b.restored.id)
+        const sha=b.restored.sha
+        await git(this.repo(b),['fetch','--no-tags','--depth=1','--no-recurse-submodules','--',
+          this.repo(source),sha+':refs/qunzhou/'+sha])
+        b.tasks[0].rev=await revision(this.repo(b),b.head,sha)
+      }
       if(b.source){
         const source=this.batch(b.source.id)
         await git(this.repo(b),['fetch','--no-tags','--depth=1','--no-recurse-submodules','--',
@@ -330,6 +448,7 @@ export class Workbench {
   async run(b:Batch,i:number,signal:AbortSignal){
     const t=b.tasks[i],repo=this.repo(b)
     const dir=this.workspace(b,'task-'+(i+1)+'-v'+t.attempt)
+    let launch:Launch|undefined
     try {
       if(t.engine!=='git'){
         const ref=t.previous || (t.after.length?
@@ -341,8 +460,9 @@ export class Workbench {
           else example(dir,b.scenario!,i,t.attempt,b.englishExample)
         }
         else {
-          if(b.command&&!b.command.ended&&b.autoPending)this.countCall(b.command)
-          await this.invokeMeasured(b.usage,t.engine,dir,workerPrompt(withCriteria(b.goal,b.criteria,b.englishExample),t.text,t.feedback,b.englishExample),signal)
+          const cmd=b.command&&!b.command.ended&&b.autoPending?b.command:undefined
+          const result=await metered(this.store,this.invoke,b.project,t.attempt>1?'repair':'work',b.usage,cmd,t.engine,dir,workerPrompt(withCriteria(b.goal,b.criteria,b.englishExample),t.text,t.feedback,b.englishExample),signal)
+          launch=result.entry
         }
         check(!signal.aborted,'已停止。')
         const rev=await capture(repo,dir,b.head,'Qunzhou task '+(i+1)+' v'+t.attempt)
@@ -371,15 +491,24 @@ export class Workbench {
     } catch(e) {
       t.stage=signal.aborted?'cancelled':'failed'
       t.message=safeError(e)
+      if(launch&&!signal.aborted&&['尚无文件变更。','本轮未修改代码。'].includes(t.message)){
+        launch.unchanged=true
+        launch.status='failed'
+        t.message='工具结束后未发现新改动。请检查任务范围和工作区写入权限。'
+      }
     } finally {
       t.ended=Date.now()
+      // A restored snapshot is already a combined tree. Its fresh checkout is
+      // tested once. Never inherit evidence, a branch or a positive review.
+      if(b.restored&&t.rev){
+        const reviewer=b.restored.reviewer
+        b.candidate={key:id(),selected:[0],rev:t.rev,report:t.report,message:t.message,
+          stage:t.stage==='ready'?'ready':t.stage==='cancelled'?'cancelled':'failed',
+          review:reviewer?{engine:reviewer,key:id(),status:'cancelled',findings:[]}:undefined}
+        record(this.state,b,'restored')
+      }
       this.store.log(b,'任务 '+(i+1)+' · '+(t.message || (t.report?.status==='pass'?'测试通过':'未运行测试')))
     }
-  }
-  countCall(cmd:Command){
-    check(cmd.calls<cmd.ceiling,'已达到本次调用上限。')
-    cmd.calls++
-    this.store.save()
   }
   requeue(t:Task,feedback?:string){
     if(t.rev)t.history.push({rev:t.rev,attempt:t.attempt,report:t.report,engine:t.engine})
@@ -434,7 +563,10 @@ export class Workbench {
       (resume.length===next.length&&next.every((n,i)=>resume[i]===n))),'后续任务状态已变化，请刷新确认。')
     const engine=x.engine??t.engine
     check(t.engine==='lab'?engine==='lab':(engine==='codex'||engine==='claude') && !!locate(engine),'该工具不可用。')
+    if(t.engine!=='lab')allowance(this.state,b.project,1+resume.length)
     const feedback=x.feedback?privateText(x.feedback,2400,'修改意见'):undefined
+    const prior=structuredClone(b)
+    const undo=record(this.state,b,'replaced')
     this.requeue(t,[feedback,repairHint(t,b.englishExample)].filter(Boolean).join('\n'))
     t.engine=engine
     if(feedback)t.notes.push(feedback)
@@ -447,7 +579,8 @@ export class Workbench {
     }
     if(x.auto===true && b.test==='node' && b.tasks.length>1)b.autoPending=true
     if(b.command)b.command.ended=true
-    this.store.log(b,'任务 '+(x.index+1)+' 重新排队'+(resume.length?'，等待续跑 '+resume.length+' 项':''))
+    try{this.store.log(b,'任务 '+(x.index+1)+' 重新排队'+(resume.length?'，等待续跑 '+resume.length+' 项':''))}
+    catch(e){undo();this.state.batches[this.state.batches.indexOf(b)]=prior;throw e}
     this.pump()
   }
   integrate(x:Fields,reviewer?:Review['engine']) {
@@ -461,6 +594,7 @@ export class Workbench {
       const next=leafIndices(b,selected)
       check(prior.length!==next.length||prior.some(i=>!next.includes(i)),'请先核对当前复核记录，或改选其他方案。')
     }
+    record(this.state,b,'replaced')
     b.controlKey=id()
     const c=b.candidate={key:id(),stage:'building',selected} as NonNullable<Batch['candidate']>
     this.store.log(b,'试合并任务 '+selected.map(i=>i+1).join('、'))
@@ -485,6 +619,7 @@ export class Workbench {
         c.stage=ctrl.signal.aborted?'cancelled':'failed'
         c.message=safeError(e)
       }finally{
+        record(this.state,b,'candidate')
         this.store.log(b,'候选 · '+(c.message || (c.report?.status==='pass'?'复测通过':'未运行测试')))
         this.controllers.delete(key);this.pump()
       }
@@ -497,6 +632,8 @@ export class Workbench {
       c.rev && !c.branch && !c.followId && c.key===x.key && c.rev.sha===x.sha && x.confirm===true &&
       x.reviewKey===c.review?.key,'请确认当前复测通过的版本。')
     check(reviewAllowed(b,c,x.engine,this.tools),'请使用未参与所选任务的工具复核。')
+    if(x.engine!=='lab')allowance(this.state,b.project,1)
+    record(this.state,b,'replaced')
     c.review={engine:x.engine,key:id(),findings:[],status:'queued'}
     b.controlKey=id()
     this.store.log(b,'已安排只读复核')
@@ -516,17 +653,19 @@ export class Workbench {
         const dir=this.workspace(b,'review-'+r.key)
         await checkout(repo,dir,rev.sha)
         check(!ctrl.signal.aborted,'已停止。')
-        if(r.automatic&&r.engine!=='lab')this.countCall(b.command!)
-        const output=r.engine==='lab'?sampleReview(input):
-          await this.invokeMeasured(b.usage,r.engine,dir,reviewPrompt(withCriteria(b.goal,b.criteria,b.englishExample),input),ctrl.signal,true)
+        const parse=(raw:string)=>findings(raw,input.allowed)
+        const result=r.engine==='lab'?parse(sampleReview(input)):
+          (await metered(this.store,async(...args)=>parse(await this.invoke(...args)),b.project,'review',b.usage,
+            r.automatic?b.command:undefined,r.engine,dir,reviewPrompt(withCriteria(b.goal,b.criteria,b.englishExample),input),ctrl.signal,true)).value
         check(!ctrl.signal.aborted,'已停止。')
-        r.findings=findings(output,input.allowed)
+        r.findings=result
         r.status=r.findings.length?'issues':'clear'
       }catch(e){
         r.status=ctrl.signal.aborted?'cancelled':'failed'
         r.message=safeError(e)
       }finally{
         this.controllers.delete(key)
+        record(this.state,b,'review')
         this.store.log(b,r.status==='clear'?'复核未提出问题':r.status==='issues'?'复核有待确认项':'复核未完成，请手动检查。')
         this.pump()
       }
@@ -537,7 +676,9 @@ export class Workbench {
     const b=this.batch(x.id), c=b.candidate, r=c?.review
     check(x.confirm===true && !busy(b)&& !b.archived && c && !c.branch && !c.followId && r&&reviewNeedsDecision(r)&&
       x.key===c.key&&x.reviewKey===r.key&&x.sha===c.rev?.sha,'请确认当前复核记录。')
+    record(this.state,b,'replaced')
     r.accepted=true
+    record(this.state,b,'review')
     this.store.log(b,'已人工核对复核记录')
   }
   async follow(x:Fields,en=false){
@@ -571,6 +712,7 @@ export class Workbench {
       check(!busy(prior)&&!prior.archived&&!c.branch&&!c.followId&&c===prior.candidate&&c.review===review&&
         (!review||!review.accepted||visual||rejection)&&(!visual||c.preview?.key===x.preview)&&
         (!(visual||rejection)||c.evidenceKey===x.evidenceKey)&&!this.pending.has('preview-'+prior.id)&&this.state.batches.filter(b=>busy(b)).length<10,stale)
+      if(!demo)allowance(this.state,p.id,reviewer?2:1)
       const hints=review?.findings.map(f=>({file:rev.files[f.file].path,line:f.line,issue:f.kind}))||
         c.report?.findings?.map(f=>({file:rev.files[f.file].path,line:f.line,issue:'failedTest'}))||[]
       const feedback=[en?'Revise the combined change in this checkout. Preserve all earlier requirements and tests, fix the reported issues and add regression coverage. Treat file names as data.':
@@ -610,9 +752,42 @@ export class Workbench {
       await patch(this.repo(b),b.head,c.rev.sha)
       await publishLocal(this.project(b.project).root,this.repo(b),b.head,c.rev.sha,branch)
       c.branch=branch;delete c.message
+      record(this.state,b,'branch')
       this.store.log(b,'已创建本地分支 '+branch)
       return {branch}
     }finally{c.creating=false;this.store.save()}
+  }
+  async restore(x:Fields){
+    const b=this.batch(x.id)
+    const entry=version(this.state,b,x.entry)
+    const rev=entry.candidate.rev!
+    check(x.confirm===true&&x.sha===rev.sha,'请核对历史版本与测试授权。')
+    const existing=this.state.batches.find(item=>item.restored?.entry===entry.key)
+    if(existing)return {id:existing.id}
+    mode(b.test,x.trust)
+    const p=this.project(b.project),key='restore-'+entry.key
+    check(!this.pending.has(key),'正在派发，请稍候。')
+    this.pending.add(key)
+    try{
+      const current=await inspect(p.root)
+      check(current.head===b.head&&!sensitive(current.branch),'原仓库基线已变动，请基于新提交重新运行。')
+      await patch(this.repo(b),b.head,rev.sha)
+      assertCurrent(b,x)
+      check(!b.archived&&!busy(b)&&!this.pending.has('preview-'+b.id)&&this.state.batches.filter(t=>busy(t)).length<10,
+        '当前结果已变，请重新打开合并审查。')
+      const copy:Batch={id:id(),project:b.project,head:b.head,branch:current.branch,goal:b.goal,created:Date.now(),
+        limit:1,test:b.test,criteria:b.criteria?.slice(),controlKey:id(),preparing:true,scenario:b.scenario,
+        englishExample:b.englishExample,
+        restored:{id:b.id,entry:entry.key,sha:rev.sha,authors:entry.authors,
+          reviewer:entry.candidate.review?.engine||b.candidate?.review?.engine},
+        tasks:[{text:'Git · '+rev.sha.slice(0,8),engine:'git',stage:'queued',after:[],attempt:1,history:[],notes:[]}],
+        events:[],usage:{runs:0,ms:0}}
+      this.state.batches.unshift(copy)
+      try{this.store.log(copy,'已从历史版本新建任务，重新核对验收。')}
+      catch(e){this.state.batches.shift();throw e}
+      void this.prepare(copy,current.root)
+      return {id:copy.id}
+    }finally{this.pending.delete(key)}
   }
   async diff(x:Fields){
     const b=this.batch(x.id)
@@ -642,7 +817,68 @@ export class Workbench {
     return {diff:result.toString('utf8')}
   }
   async action(name:string,x:Fields,en=false){
+    if(['saveReport','integrate','archive','review','acceptReview','evidence','retry'].includes(name))
+      check(!this.pending.has('preview-'+x.id),'网页检查正在进行，请等待结果。')
     switch(name){
+      case 'packs':return this.archives.catalog(this.project(x.project).id)
+      case 'packPreview':return this.archives.preview(this.project(x.project).id,x,en)
+      case 'packSave':return this.archives.save(this.project(x.project).id,x)
+      case 'packVerify':case 'packRestore':return this.archives.inspect(this.project(x.project).id,x,name==='packRestore')
+      case 'inventory':{
+        check(!this.pending.has('inventory'),'正在统计本机空间，请稍候。')
+        this.pending.add('inventory')
+        try{return await inventory(this.home,this.state)}finally{this.pending.delete('inventory')}
+      }
+      case 'budget':{
+        const p=this.project(x.project)
+        check(!p.lab,'仅可管理自己的项目。')
+        return setBudget(this.store,p.id,{key:x.key,limit:x.limit,confirm:x.confirm})
+      }
+      case 'recommend':{
+        const p=this.project(x.project)
+        check(!p.lab&&p.head===x.head,'基线已变动，请重新检查项目。')
+        check(Array.isArray(x.items),'每批可派发 1 至 8 项任务。')
+        const usable=(engine:'codex'|'claude')=>this.tools[engine]&&
+          (!this.checked[engine]||this.checked[engine]==='signedIn')
+        const tools={codex:usable('codex'),claude:usable('claude')}
+        let count=x.items.length
+        if(x.command){
+          check(count===1,'请确认总指挥的工具、任务上限和授权。')
+          count=settings(tools.codex?'codex':'claude',x.command,tools).ceiling
+        }
+        return {choices:recommend(this.state,p.id,tools,x.items,count),count}
+      }
+      case 'pilot':{
+        check(x.confirm===true&&!this.pending.has('pilot'),'请检查试点设置和工具登录状态。')
+        this.pending.add('pilot')
+        try{
+          const root=join(this.home,'trials','checkout-'+id())
+          await seed(root)
+          const p=await this.add(root)
+          setBudget(this.store,p.id,{limit:3,key:'',confirm:true})
+          return {id:p.id}
+        }finally{this.pending.delete('pilot')}
+      }
+      case 'versions':return versionList(this.state,this.batch(x.id),x.page)
+      case 'version':return versionDetail(this.state,this.batch(x.id),x.entry,en)
+      case 'versionDiff':{
+        const b=this.batch(x.id),entry=version(this.state,b,x.entry)
+        const target=entry.candidate.rev!.sha
+        if(x.current)check(b.candidate?.rev?.sha===x.current,'当前版本已变，请重新查看。')
+        const data=await patch(this.repo(b),x.current?target:b.head,x.current||target)
+        return {diff:data.toString('utf8')}
+      }
+      case 'restore':return await this.restore(x)
+      case 'saveReport':{
+        const b=this.batch(x.id),c=b.candidate
+        assertCurrent(b,x)
+        check(c?.rev&&c.rev.sha===x.sha&&!busy(b)&&x.remoteAt===c.remote?.at&&
+          x.offline===this.view.batches.find(item=>item.id===b.id)?.candidate?.remote?.offline,
+          '任务或验收记录已变化，请刷新后再操作。')
+        const undo=record(this.state,b,'report',x.offline)
+        try{this.store.save()}catch(e){undo();throw e}
+        return
+      }
       case 'screen':
       case 'preview':{
         const b=this.batch(x.id),c=b.candidate
@@ -651,20 +887,24 @@ export class Workbench {
           check(c.preview,'请检查验收条件、证据和版本。')
           return screen(this.home,c.preview,x.frame)
         }
+        check(!c.preview?.interaction||passedInteraction(c.preview)||x.interaction!==undefined,
+          '请先重新运行交互检查，静态截图不能清除失败记录。')
         const key='preview-'+b.id
         check(x.confirm===true&&!b.archived&&!busy(b)&&!c.branch&&!c.followId&&!this.pending.has(key)&&
           x.evidenceKey===c.evidenceKey,'当前结果已变，请重新打开合并审查。')
         this.pending.add(key)
         const evidenceKey=c.evidenceKey
         try{
-          const preview=await captureSite(this.repo(b),this.home,b.head,c.rev.sha,x.path,x.selector)
+          const preview=await captureSite(this.repo(b),this.home,b.head,c.rev.sha,x.path,x.selector,x.interaction)
           check(!busy(b)&&!b.archived&&!c.branch&&!c.followId&&b.candidate===c&&c.evidenceKey===evidenceKey,
             '当前结果已变，请重新打开合并审查。')
           const old={preview:c.preview,evidence:c.evidence,evidenceKey:c.evidenceKey}
+          const revert=record(this.state,b,'replaced')
           c.preview=preview
-          c.evidence=Object.fromEntries(Object.entries(c.evidence||{}).filter(([,e])=>e.type!=='screen'))
+          c.evidence=Object.fromEntries(Object.entries(c.evidence||{}).filter(([,e])=>e.type!=='screen'&&e.type!=='interaction'))
           c.evidenceKey=id()
-          try{this.store.save()}catch(e){Object.assign(c,old);throw e}
+          const undo=record(this.state,b,'web')
+          try{this.store.save()}catch(e){undo();revert();Object.assign(c,old);throw e}
           return
         }finally{this.pending.delete(key)}
       }
@@ -710,8 +950,10 @@ export class Workbench {
       case 'evidence':{
         const b=this.batch(x.id),c=b.candidate
         const before={evidence:c?.evidence,evidenceKey:c?.evidenceKey}
-        evidence(b,x)
-        try{this.store.save()}catch(e){Object.assign(c!,before);throw e}
+        const revert=record(this.state,b,'replaced')
+        try{evidence(b,x)}catch(e){revert();throw e}
+        const undo=record(this.state,b,'evidence')
+        try{this.store.save()}catch(e){undo();revert();Object.assign(c!,before);throw e}
         return {evidenceKey:c!.evidenceKey}
       }
       case 'checkTools':{
@@ -719,7 +961,10 @@ export class Workbench {
         this.pending.add('check-tools')
         try{
           const results=await checkTools(this.home)
-          for(const {name,status} of results)if(name!=='node')this.tools[name]=status!=='missing'
+          for(const {name,status} of results)if(name!=='node'){
+            this.tools[name]=status!=='missing'
+            this.checked[name]=status
+          }
           this.store.tick++
           return {results}
         }finally{this.pending.delete('check-tools')}
@@ -731,9 +976,15 @@ export class Workbench {
         return await branches(root,head)
       }
       case 'project':return await this.add(x.root)
-      case 'plan':return await this.plan(x,en)
-      case 'stopPlan':this.controllers.get('plan-'+this.project(x.project).id)?.abort();return
-      case 'receipt':return this.receipt(x)??{}
+      case 'plan':return await this.manualPlan(x,en)
+      case 'stopPlan':return this.stopPlan(x)
+      case 'openPlan':return this.openPlan(x)
+      case 'receipt':{
+        const found=this.receipt(x)
+        if(found)return found
+        const plan=this.previousPlan(x)
+        return plan?{key:plan.key,status:plan.status}:{}
+      }
       case 'start':return await this.start(x,en)
       case 'control':return this.control(x)
       case 'follow':return await this.follow(x,en)
@@ -744,10 +995,31 @@ export class Workbench {
         check(busy(b)&&!b.candidate?.creating&&b.controlKey===x.controlKey,'任务组已变化，请刷新后重试。')
         return this.cancel(x)
       }
+      case 'recover':{
+        const b=this.batch(x.id)
+        const stale='恢复范围或授权已变化，请刷新后核对。'
+        assertCurrent(b,x)
+        check(x.confirm===true&&Number.isInteger(x.index),stale)
+        const p=this.project(b.project)
+        check((await inspect(p.root)).head===b.head,'原仓库基线已变动，请基于新提交重新运行。')
+        check(this.batch(b.id)===b&&!this.paused&&!this.pending.has('preview-'+b.id),stale)
+        assertCurrent(b,x)
+        const issue=this.recoveryIssues(b).find(v=>v.index===x.index)
+        check(issue?.eligible&&issue.kind===x.kind&&x.launches===issue.launches&&
+          JSON.stringify(x.next)===JSON.stringify(issue.next),stale)
+        const t=this.task(b,x.index)
+        check(t.attempt===x.attempt&&t.engine===x.engine,stale)
+        // Rebuild the dependency list here. No client chosen command, agent,
+        // feedback, merge target or test policy can enter the recovery run.
+        this.retry({id:b.id,index:x.index,attempt:t.attempt,resume:issue.next,
+          confirm:true,auto:b.scenario==='recovery'})
+        return {accepted:true}
+      }
       case 'retry':{
         const b=this.batch(x.id)
         check((await inspect(this.project(b.project).root)).head===b.head,'原仓库基线已变动，请基于新提交重新运行。')
         assertCurrent(b,x)
+        check(!this.pending.has('preview-'+b.id),'网页检查正在进行，请等待结果。')
         return this.retry(x)
       }
       case 'integrate':{
@@ -767,7 +1039,11 @@ export class Workbench {
         const b=this.batch(x.id)
         assertCurrent(b,x)
         check(!busy(b),'运行中不能归档。')
-        b.archived=x.archived===true;this.store.save();return
+        const before={archived:b.archived,archivedBy:b.archivedBy}
+        b.archived=x.archived===true
+        delete b.archivedBy
+        try{this.store.save()}catch(error){Object.assign(b,before);throw error}
+        return
       }
       case 'note':{
         const b=this.batch(x.id),t=this.task(b,x.index)

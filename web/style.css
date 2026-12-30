@@ -202,7 +202,7 @@ input::placeholder,textarea::placeholder{color:#94a0ae}
 .phone main{max-width:740px;margin:0 auto;padding:20px}
 .phonehead{font-size:19px;font-weight:600;color:white;background:var(--rail);height:56px}
 .phonehead small{margin-left:auto;font-weight:400}
-.phonehead .switchLang{font-size:12px;color:white;border:1px solid #7c8fa0;border-radius:6px;padding:4px 8px}
+.phonehead .switchLang{font-size:12px;color:white;background:transparent;min-height:32px;border:1px solid #7c8fa0;border-radius:6px;padding:4px 8px}
 .phone .formbox{margin-bottom:16px;gap:12px}
 .phonetask{border-top:1px solid var(--line);padding-top:15px;min-width:0}
 .phonetask h3,.phonetask p,.phonetask textarea{margin:10px 0}
@@ -302,4 +302,44 @@ input::placeholder,textarea::placeholder{color:#94a0ae}
 .phone .badge.reviewing{color:#694c9c;background:#f1edff}
 .phone main .row,.phone main .meta{flex-wrap:wrap}
 
-.phone .credit{max-width:740px;margin:0 auto;padding:8px 20px 22px;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+.mobilePulse{display:grid;gap:10px;padding:16px;margin-bottom:16px;grid-template-columns:minmax(0,1fr);border-left:3px solid var(--accent);overflow-wrap:anywhere}
+.mobilePulse button{white-space:normal;text-align:left;justify-content:flex-start;max-width:100%;overflow-wrap:anywhere}
+.phone .formbox{min-width:0;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.phone .meta{white-space:normal}
+
+/* Android WebView 71 lacks flex gap and overflow-wrap: anywhere. */
+@supports not (inset:0){
+  .phone main,.phone main .formbox,.phone .mobilePulse{overflow-wrap:break-word;word-break:break-word}
+  .phone .row>*,.phone .meta>*{margin:3px 7px 3px 0}
+  .phone button svg,.phonehead img{margin-right:6px}
+  .phonehead{padding:0 12px}
+  .phone .taskProgress small,.phone .phonetask .stats{margin-left:9px}
+  .phone .badge i{margin-right:5px}
+  .phonehead .switchLang{margin-left:10px}
+  .phone .heading{flex-wrap:wrap}
+  .phone main .diff{min-width:0;max-width:100%;overflow:auto}
+}
+.pairCard{display:grid;grid-template-columns:minmax(144px,224px) minmax(0,1fr);align-items:center;gap:18px;border:1px solid #bbded5;border-radius:12px;padding:16px;background:#f3faf8}
+.pairCard>div{display:grid;gap:10px;min-width:0;overflow-wrap:anywhere}
+.pairCard img{max-width:100%;height:auto;display:block;justify-self:center;image-rendering:pixelated;background:#fff}
+.pairCard input{min-width:0;width:100%;font:12px var(--mono)}
+#pairTime{font-variant-numeric:tabular-nums;color:var(--accent)}
+@media(max-width:640px){.pairCard{grid-template-columns:minmax(0,1fr);padding:12px;gap:12px}}
+.phone #credits{margin:0 auto 20px;padding:0 18px;max-width:740px;text-align:center;color:var(--muted);font-size:12px}
+.pulseHeading,.taskProgress{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.pulseHeading strong,.pulseHeading [aria-pressed=true]{color:var(--accent)}
+.pulseHeading [aria-pressed=true]{background:var(--mint);border-color:#acdace}
+.pulseCounts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--line);border-radius:9px;background:var(--bg)}
+.pulseCounts>div{padding:9px 2px;text-align:center}
+.pulseCounts b{display:block;font-size:18px;line-height:1.3;font-variant-numeric:tabular-nums}
+.pulseCounts>div:first-child b{color:var(--accent)}
+.pulseCounts small,.taskProgress small,#phoneLive{color:var(--muted);font-size:12px}
+.taskProgress progress{flex:1;min-width:0;height:8px;border:0;accent-color:var(--accent);border-radius:8px;overflow:hidden;background:var(--faint)}
+.taskProgress progress::-webkit-progress-bar{background:var(--faint)}
+.taskProgress progress::-webkit-progress-value{background:var(--accent)}
+.moreAlerts summary{color:var(--accent);font-size:13px}
+.moreAlerts button{width:100%;margin-top:8px}
+.phone .formbox h2{overflow-wrap:anywhere}
+.phone .mobilePulse button{min-height:38px}
+.phone .phonehead small{font-size:14px}
+@media(max-width:375px){.phone .phonehead small{font-size:12px}.pulseCounts small{font-size:11px}.pulseCounts b{font-size:16px}}

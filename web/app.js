@@ -5,10 +5,14 @@ import { versions, comparison, startPair, loadComparison } from './compare.js'
 import { commandForm, journey, leadEntry, needsDecision, question, reviewBox, reviewReport } from './command.js'
 import { confirmFix, followPanel, sourceLink, toolsPanel } from './assist.js'
 import { editNotice, recordEdit, savedEdit, guardEdits, updateEdits, discardEdits } from './checks.js'
-import { decisionList, tasksDue, requirements, complete, acceptanceReport, identity, evidenceView, renderScreens, markScreen } from './actions.js'
+import { decisionList, tasksDue, requirements, complete, acceptanceReport, identity, evidenceView, renderScreens, markScreen, steps, showSteps, twoSteps } from './actions.js'
+import { recovery, recoveryCount, recoveryPrompt, historyPage, timeline, inspectVersion } from './recovery.js'
+import {archiveView,loadPacks,packAction} from './archives.js'
+import {usageView,routing,space} from './usage.js'
+let inventory,restoredDraft,planNonce
 let checkingTools=false,toolResult,connectionProject='',connectionEngine=''
 let lane='all', query='', pair=null,planningProject=''
-let data, route={}, tab='diff', focus='candidate', attempt, draft, selection=new Set(), busy=false, pairURL='', planning=false, menu=false
+let data, route={}, tab='diff', focus='candidate', attempt, draft, selection=new Set(), busy=false, pairCard, planning=false, menu=false
 let diffKey='',diffText='',renderSerial=0, stopped=false
 const project=id=>data.projects.find(p=>p.id===id)
 const batch=()=>data.batches.find(b=>b.id===route.id)
@@ -26,6 +30,7 @@ const realProjects=()=>data.projects.filter(p=>!p.lab)
 const option=(v,label,chosen,disabled=false)=>`<option value="${esc(v)}" ${chosen===v?'selected':''} ${disabled?'disabled':''}>${esc(label)}</option>`
 const engineOptions=chosen=>['codex','claude'].map(k=>option(k,engines[k]+(data.tools[k]?'':L(" · 未检测到"," · not detected")),chosen,!data.tools[k])).join('')
 function setRoute(){
+  const previous=route.name
   lane='all';query='';pair=null
   const [name,id,idx,from,scope,kind,problem]=location.hash.slice(1).split('/')
   route={name:name||'list',id,from,scope}
@@ -43,6 +48,7 @@ function setRoute(){
       selection=new Set(b.candidate?.selected||b.tasks.map((_,i)=>i).filter(i=>reviewable(b.tasks[i])))
     }else route={name:'list'}
   }
+  if(route.name==='history'&&!batch())route={name:'list'}
   if(route.name==='new') {
     const item=data.drafts.find(d=>d.id===id)
     const bound=realProjects().find(p=>p.id===item?.project)
@@ -50,9 +56,26 @@ function setRoute(){
     const e=data.tools.codex?'codex':'claude'
     draft={goal:item?.text.replace(/^\[(手机|Mobile|Slack|Feishu)\]\s*/,'')||'',draft:item?.id,pinned:!!bound,project:p?.id,engine:e,
       lead:idx==='lead'||!!item?.lead,max:3,repair:false,cross:false,items:[],limit:2,test:item?.lead||idx==='lead'?'node':p?.test||'node',trust:false,confirm:false,nonce:crypto.randomUUID(),path:'',head:p?.head}
+    if(idx==='pilot'&&p){
+      Object.assign(draft,{pinned:true,lead:true,limit:1,test:'node',cross:true,max:1,repair:false,
+        goal:L('修复优惠券超额抵扣后金额为负的问题，保留现有行为，补充回归测试。','Prevent negative totals from oversized coupons, preserve other behavior and add regression tests.'),
+        criteria:L('超额优惠券抵扣后为零\n普通订单金额正确','Oversized coupon leaves a zero total\nRegular orders keep the correct total')})
+    }
+    if(idx==='resume'&&restoredDraft?.project===id){
+      Object.assign(draft,restoredDraft,{pinned:true,test:'node',confirm:false,trust:false})
+      restoredDraft=undefined
+    }
   }
   render();window.scrollTo(0,0)
+  if(previous&&route.name==='usage')void syncUsage(route)
   if(kind==='remote'&&/^[a-f0-9]{64}$/.test(problem))$('[data-problem="'+problem+'"]')?.focus()
+}
+async function syncUsage(screen){
+  try{
+    if(await load()&&screen===route&&!busy&&!editingBudget())render()
+  }catch{
+    if(screen===route&&$('#online'))$('#online').textContent=L('连接中断','Disconnected')
+  }
 }
 function go(path){
   if(location.hash==='#'+path)setRoute()
@@ -61,11 +84,11 @@ function go(path){
 function rail(){
   const count=data.batches.filter(b=>!b.archived).length
   const ready=data.batches.filter(b=>!b.archived && pending(b)).length
-  const path=route.name==='detail'||route.name==='home'?'list':route.name
+  const path=route.name==='packs'?'archive':route.name==='detail'||route.name==='home'?'list':route.name
   const nav=(key,name,ico,n)=>`<a href="#${key}" class="nav ${path===key?'current':''}">${icon(ico,18)}${name}${n?`<span>${n}</span>`:''}</a>`
   return `<aside class="rail ${menu?'shown':''}">
     <a href="#list" class="brand"><img src="/mark.svg" width="35" height="35" alt="">${en?'<strong>Qunzhou</strong>':'<strong>群舟</strong><small>QUNZHOU</small>'}</a>
-    <div class="navblock">${nav('list',L("任务台","Tasks"),'board',count)}${nav('actions',L("待我处理","Needs my input"),'check',tasksDue(data).length)}${nav('review',L("待审查","For review"),'review',ready)}${nav('inbox',L("收件箱","Inbox"),'inbox',data.drafts.length)}${nav('archive',L("已归档","Archived"),'archive')}</div>
+    <div class="navblock">${nav('list',L("任务台","Tasks"),'board',count)}${nav('actions',L("待我处理","Needs my input"),'check',tasksDue(data).length)}${nav('review',L("待审查","For review"),'review',ready)}${nav('inbox',L("收件箱","Inbox"),'inbox',data.drafts.length)}${nav('recovery',L('恢复中心','Recovery'),'refresh',recoveryCount(data))}${nav('usage',L('用量与空间','Usage & storage'),'pulse')}${nav('archive',L("已归档","Archived"),'archive')}</div>
     <div class="projects"><div class="railtitle">${L("项目","Projects")} ${btn('addProject','','plus','plain',L("aria-label=\"添加项目\"","aria-label=\"Add project\""))}</div>
     ${data.projects.map(p=>`<a class="nav project ${route.name==='project'&&route.id===p.id?'current':''}" href="#project/${p.id}">${icon(p.lab?'flask':'folder')}<strong>${esc(p.name)}</strong></a>`).join('')||L("<small>尚未添加项目</small>","<small>No projects yet</small>")}</div>
     <div class="railbottom"><div class="railtitle">${L("编程工具","Coding tools")}</div>
@@ -73,7 +96,7 @@ function rail(){
     ${nav('links',L("设备与连接","Connections"),'link')}
     </div></aside>${menu?L("<button class=\"shade\" data-do=\"menu\" aria-label=\"关闭导航\"></button>","<button class=\"shade\" data-do=\"menu\" aria-label=\"Close navigation\"></button>"):''}`
 }
-const titles={actions:L('待我处理','Needs my input'),home:L("任务台","Tasks"),list:L("任务台","Tasks"),detail:L("任务详情","Task details"),review:L("待审查","For review"),links:L("设备与连接","Connections"),inbox:L("收件箱","Inbox"),archive:L("已归档","Archived"),new:L("新建任务","New task"),add:L("添加项目","Add project"),project:L("项目","Projects")}
+const titles={packs:L('归档管理','History archives'),usage:L('用量与空间','Usage & storage'),recovery:L('恢复中心','Recovery'),history:L('版本历史','Version history'),actions:L('待我处理','Needs my input'),home:L("任务台","Tasks"),list:L("任务台","Tasks"),detail:L("任务详情","Task details"),review:L("待审查","For review"),links:L("设备与连接","Connections"),inbox:L("收件箱","Inbox"),archive:L("已归档","Archived"),new:L("新建任务","New task"),add:L("添加项目","Add project"),project:L("项目","Projects")}
 function top(){
   const linked=route.name==='detail'||route.name==='new'||route.name==='project'
   const p=project(batch()?.project||route.id)
@@ -97,7 +120,7 @@ function list(){
   const count=batches.filter(b=>!b.folded&&b.flow.lane==='attention').length
   return `<div class="heading"><div><h1>${esc(title)}</h1>
     <p class="meta">${p?chip('branch',p.branch)+'<span class="mono">'+p.head.slice(0,8)+'</span>':capacity(data)+'<span>'+(en?'Needs attention · '+count:count+' 组待处理')+'</span>'}</p></div>
-    <div class="row">${p&&!p.lab?btn('refreshProject',L("刷新基线","Update base"),'refresh','',attr('id',p.id)):''}${btn('pause',data.paused?L("继续派发","Resume queue"):L("暂停派发","Pause queue"),data.paused?'play':'pause')}</div></div>
+    <div class="row">${name==='archive'||p?`<a class="sourceLink" href="#packs/${p?.id||''}">${icon('archive')}${L('归档管理','History archives')}</a>`:''}${p&&!p.lab?btn('refreshProject',L("刷新基线","Update base"),'refresh','',attr('id',p.id)):''}${btn('pause',data.paused?L("继续派发","Resume queue"):L("暂停派发","Pause queue"),data.paused?'play':'pause')}</div></div>
     ${p?`<div class="path">${esc(p.root)}</div>`:''}
     ${['home','list'].includes(name)?leadEntry():''}
     ${['home','list','project'].includes(name)?`<a href="#actions/${p?.id||''}" class="actionLink">${icon('check',18)}<strong>${L('待我处理','Needs my input')}</strong><span>${tasksDue(data).filter(a=>!p||batches.some(b=>a.id===b.id)).length}</span>${icon('right',16)}</a>`:''}
@@ -173,11 +196,12 @@ function detail(){
   const side=pair?comparison(b,pair):''
   if(!side)pair=null
   return `${route.from==='actions'?`<a class="sourceLink backToActions" href="#actions/${esc(route.scope||'')}">${icon('back')}${L('返回待办','Back to actions')}</a>`:''}
+    ${b.restored?`<a class="sourceLink" href="#detail/${b.restored.id}">${icon('back')}${L('原任务','Original group')} · ${b.restored.sha.slice(0,8)}</a>`:''}
     ${b.broken?`<div class="warning">${L('修复关联已变化，请核对原任务和归档记录。','Revision link changed. Check the original task and archive.')}</div>`:''}
     <div class="heading">
     <div><div class="labelrow">${b.scenario?L("<span class=\"example\">本地示例</span>","<span class=\"example\">Local example</span>"):''}${b.archived?L("<span class=\"example\">已归档</span>","<span class=\"example\">Archived</span>"):''}${badge(bstage(b))}</div>
     <h1>${esc(b.goal)}</h1><div class="meta">${chip('folder',p.name)}${chip('branch',b.branch)}<code>${b.head.slice(0,8)}</code>${chip('clock',dates(b.created))}${!b.broken?sourceLink(b):''}${b.usage&&!b.scenario?chip('terminal',L('本组工具启动 ','Group launches ')+b.usage.runs+' · '+elapsed(b.usage.ms)):''}${b.scenario?L("<span>固定脚本 · 未调用 AI</span>","<span>Fixed scripts · No AI calls</span>"):''}</div></div>
-    <div class="detailTools row">${!pair&&versions(b).length>1?btn('pairView',L("版本对比","Compare"),'compare'):''}
+    <div class="detailTools row"><a class="sourceLink" href="#history/${b.id}">${icon('clock',15)}${L('版本历史','History')}${b.versionCount?' · '+b.versionCount:''}</a>${!pair&&versions(b).length>1?btn('pairView',L("版本对比","Compare"),'compare'):''}
     ${b.busy&&!b.candidate?.creating&&b.controlKey&&(active(b)||b.held||b.autoPending||b.candidate?.review?.status==='queued')?btn('groupPause',b.held?L('继续本组','Resume group'):L('暂停后续','Pause group'),b.held?'play':'pause'):''}
     ${b.busy&&!b.candidate?.creating?btn('cancelAll',L("全部停止","Stop all"),'stop','danger'):!b.archived&&!b.busy?btn('archive',L("归档","Archive"),'archive','mutebtn'):''}
     </div></div>${editNotice()}${!side?journey(b):''}${side||`<div class="workspace">${sidebar(b)}${inspector(b)}</div>`}`
@@ -213,7 +237,7 @@ function editor(){
   ${!p||d.add?pathControl():''}
   ${p?`<div class="path">${esc(p.root)} · ${d.head.slice(0,8)}</div>`:''}
 `
-  if(d.lead)return commandForm(d,p,data.tools,planning,picker,engineOptions(d.engine),option)
+  if(d.lead)return commandForm(d,p,data.tools,planning,picker+routing(d,data),engineOptions(d.engine),option)
   return `<div class="heading"><h1>${L("新建任务","New task")}</h1></div><div class="formlayout">
   <section class="formbox">${picker}  ${p?`<div class="row">${btn('leadMode',L('AI 总指挥','AI lead'),'branch')}${btn('dispatchMode',L("AI 派发","AI tasks"),'terminal',!d.branches?'primary':'')}${btn('branches',L("审查现有分支","Review branches"),'branch',d.branches?'primary':'')}</div>`:''}
   ${d.branches?branchChoices(d):`<label>${L("任务目标","Goal")}<textarea id="goal" rows="4" maxlength="3600" placeholder="${L("例如，修复结算时优惠券抵扣后出现负金额的问题，并补上测试。","For example, fix negative order totals after applying a coupon and add regression tests.")}">${esc(d.goal)}</textarea></label>
@@ -227,6 +251,7 @@ function editor(){
    ${i?`<div class="after">${L("等待前序","Wait for")} ${d.items.slice(0,i).map((_,j)=>`<label><input type="checkbox" data-dep="${i}" value="${j}" ${t.after.includes(j)?'checked':''}>#${j+1}</label>`).join('')}</div>`:''}</div>`).join('')||L("<p class=\"muted\">当前使用完整目标执行一项任务。</p>","<p class=\"muted\">One task uses the full goal.</p>")}` }
   </section>
   <section class="formbox options"><h2>${L("执行设置","Run settings")}</h2>
+    ${routing(d,data)}
     <label>${L("并行上限","Parallel limit ")}<select id="limit">${[1,2,3,4].map(n=>option(n,n+L(" 项",""),d.limit)).join('')}</select></label>
     <label>${L("测试方式","Tests")}<select id="test">${Object.entries(modeNames).map(([k,n])=>option(k,n,d.test)).join('')}</select></label>
     <p class="muted">${L("使用当前提交的独立副本，不复制本地依赖。只有复测通过才能创建本地分支。","Uses a clean copy without local dependencies. Creating a branch requires a passing retest.")}</p>
@@ -236,6 +261,35 @@ function editor(){
     ${btn('start',planning?L("正在拆分…","Planning…"):d.branches?L("导入并检查","Import and check"):L("派发任务","Run tasks"),'send','primary wide',planning?'disabled':'')}
   </section></div>${!p?labControls():''}`
 }
+function clearPairCard(){
+  pairCard=undefined
+  $('#pairCard')?.remove()
+}
+function checkPairCard(phone){
+  if(pairCard&&(!phone?.pending||phone.ref!==pairCard.ref||Date.now()>=pairCard.until))clearPairCard()
+}
+function pairingPanel(phone){
+  checkPairCard(phone)
+  if(!pairCard)return ''
+  const {link,qr}=pairCard
+  const local=link.startsWith('http://127.0.0.1:')
+  return `<section id="pairCard" class="pairCard">
+    <img width="224" height="224" src="${esc(qr)}" alt="${L('一次性手机配对二维码','Single-use phone pairing QR code')}">
+    <div><h3>${L('扫码配对','Scan to pair')} · <span id="pairTime">${time(phone.until)}</span></h3>
+      <p>${esc(project(phone.project)?.name)} · ${phone.remaining?engines[phone.engine]+' · '+L('可直发 5 次','5 direct runs'):L('审查与草稿','Review and drafts')}${phone.control?L(' · 控制',' · Controls'):''}${phone.revise?L(' · 返工',' · Retries'):''}</p>
+      <p class="muted">${local?L('先连接可信 USB 转发或隧道，再用手机浏览器扫码。','Connect USB forwarding or a trusted tunnel first. Scan with your phone browser.'):L('使用受信任的手机浏览器扫码。','Scan with a trusted phone browser.')}</p>
+      <label>${L('一次性链接 · 请勿转发','One-time link · Keep private')}<input id="pairURL" readonly autocomplete="off" value="${esc(link)}"></label>
+    </div></section>`
+}
+setInterval(()=>{
+  if(!pairCard)return
+  checkPairCard(data?.links.phone)
+  const clock=$('#pairTime')
+  if(clock&&pairCard){
+    const left=Math.max(0,Math.ceil((pairCard.until-Date.now())/1000))
+    clock.textContent=Math.floor(left/60)+':'+String(left%60).padStart(2,'0')
+  }
+},1000)
 function links(){
   const a=data.links, online=a.slack==='online'
   return `<div class="heading"><h1>${L("设备与连接","Connections")}</h1></div>
@@ -243,13 +297,28 @@ function links(){
   <label>${L("项目","Projects")}<select id="remoteProject">${data.projects.map(p=>option(p.id,p.name,connectionProject)).join('')}</select></label>
   <label>${L("编程工具","Coding tools")}<select id="remoteEngine">${engineOptions(connectionEngine||(data.tools.codex?'codex':'claude'))}</select></label></div>
   <label class="tick"><input type="checkbox" id="direct">${L("允许直接派发，限所选项目、1 小时、5 次。会消耗订阅并运行受限 Node 测试。","Allow up to 5 direct requests for this project in one hour. Uses your subscription and restricted Node tests.")}</label>
-  <div class="separator"></div><h2>${icon('phone')} ${L("手机审查","Mobile review")}</h2>
-  <p class="muted">${L("手机可读所选项目的代码差异和任务，能提交草稿与意见。请通过受信任隧道连接手机端口。","A paired phone can read tasks and diffs for this project, send drafts and leave notes. Use a trusted tunnel for the mobile port.")}</p>
+  <div class="separator"></div><h2>${icon('phone')} ${L("手机指挥中心","Mobile command center")}</h2>
+  <section class="usbStatus">
+    ${a.usb==='external'?L('已配置 HTTPS 手机入口，请扫码配对。','HTTPS mobile access configured. Use QR pairing.'):
+      a.usb==='cleanup'?`<div class="row">${btn('usbCleanup',L('清理 USB 转发','Clear USB forwarding'),'refresh')}${L('请连接原手机。','Connect the original phone.')}</div>`:
+      a.usb==='connected'?`<strong>${L('USB 转发已建立','USB forwarding active')}</strong><small>${L('撤销配对将移除本次转发。','Revoking the pairing removes this forwarding rule.')}</small>`:
+      `<div class="row">${btn('usb',L('USB 一键连接','Connect via USB'),'phone','primary',a.phone||!data.projects.length?'disabled':'')}
+      <span>${a.phone?L('请先撤销当前配对。','Revoke the active pairing first.'):L('仅限一台已授权的安卓手机','One authorized Android phone')}</span></div>
+      <small>${L('USB 只允许查看所选项目、发草稿和意见。','USB allows viewing the selected project, sending drafts and adding notes.')}</small>`}
+  </section>
+  <p class="muted">${L('扫码配对需可信隧道。额外权限仅用于下方配对码。','QR pairing requires a trusted tunnel. Extra phone permissions apply only to QR pairing.')}</p>
   <label class="tick"><input type="checkbox" id="phoneControl">${L('允许手机暂停本组后续派发、继续和停止任务。','Allow the phone to pause, resume and stop groups in this project.')}</label>
+  <label class="tick"><input type="checkbox" id="phoneRevise" disabled>${L('允许手机确认失败单项返工。需同时启用直发和控制，共用 5 次额度。','Allow confirmed retries of failed tasks. Requires direct runs and controls. Shares the five-run limit.')}</label>
+  ${a.phone?.revise?`<p class="muted">${L('手机返工已授权','Mobile retries enabled')}</p>`:''}
   ${a.phone?.control?`<p class="muted">${L('手机控制已授权','Mobile controls enabled')}</p>`:''}
-  ${a.phone?`<p>${a.phone.pending?L("等待配对","Awaiting pairing"):L("已配对 · ","Paired · ")+esc(project(a.phone.project)?.name)+L(" · 剩余直发 "," · Direct runs left ")+a.phone.remaining+L(" 次","")} · ${time(a.phone.until)} ${L("到期","expires")}</p>`:''}
-  ${pairURL&&a.phone?.pending?`<label>${L("一次性链接 · 5 分钟有效","Single-use link · valid for 5 minutes")}<input id="pairURL" readonly value="${esc(pairURL)}"></label>`:''}
-  <div class="row">${btn('pair',a.phone?L("替换配对","Replace pairing"):L("生成配对链接","Create link"),'link','',data.projects.length?'':'disabled')}${a.phone?btn('unlink',L("撤销","Revoke"),'x'):''}</div>
+  ${a.phone?`<p>${a.phone.pending?L("等待配对 · ","Awaiting pairing · ")+esc(project(a.phone.project)?.name):L("已配对 · ","Paired · ")+esc(project(a.phone.project)?.name)+L(" · 剩余直发 "," · Direct runs left ")+a.phone.remaining+L(" 次","")} · ${time(a.phone.until)} ${L("到期","expires")}</p>`:''}
+  ${a.phone?.contact?`<p id="phoneContact" class="muted" data-state="${a.phone.contact}">${({
+    waiting:L('等待手机读取任务','Waiting for the phone to load tasks'),
+    recent:L('近 30 秒收到手机请求','Phone checked in within 30 seconds'),
+    quiet:L('30 秒未收到请求，请检查手机页面和连接。','No request for 30 seconds. Check the phone page and connection.')
+  })[a.phone.contact]}</p>`:''}
+  ${pairingPanel(a.phone)}
+  <div class="row">${btn('pair',a.phone?L("替换配对","Replace pairing"):L("生成配对码","Create pairing code"),'link','',data.projects.length&&['idle','external'].includes(a.usb)?'':'disabled')}${a.phone?btn('unlink',L("撤销","Revoke"),'x'):''}</div>
   <div class="separator"></div><h2>${icon('inbox')} Slack</h2>
   <p>${({off:L("未配置","Not configured"),online:L("已连接","Connected"),connecting:L("连接中","Connecting"),retry:L("暂时离线","Offline")})[a.slack]} ${a.grant?L(" · 剩余直发 "," · Direct runs left ")+a.grant.remaining+L(" 次 · "," · ")+time(a.grant.until)+L(" 到期"," expiry"):''}</p>
   <p class="muted">${L("使用 Socket Mode，只接收指定工作区、频道和成员的提及。默认存到收件箱。","Socket Mode accepts mentions only from the configured workspace, channel and member. They arrive as drafts by default.")}</p>
@@ -258,16 +327,19 @@ function links(){
   <p>${L('飞书草稿','Feishu drafts')} · ${a.feishu?esc(project(a.feishu)?.name):L('未配置','Not configured')} ${a.feishu?btn('importChat',L('读取草稿','Read drafts'),'refresh','compact'):''}</p>
   <p>GitHub · ${data.github?esc(project(data.github)?.name)+L(' · 交付后可手动读取 PR 状态',' · Read PR status after delivery'):L('未配置','Not configured')}</p>
   <p>${L('网页对比','Page comparison')} · ${data.preview?L('组件已检测','Component found'):L('组件未安装','Component not installed')}</p>
-  <div class="separator"></div><div class="row">${btn('shutdown',L("退出本机服务","Stop service"),'stop','danger')}<small class="muted">${L('群舟','Qunzhou')} 0.5.2</small></div>
-  <p class="muted"><small>${L('群舟 · © 2026 Qunzhou Contributors · 社区许可 1.0','© 2026 Qunzhou Contributors · Community License 1.0')}</small></p>
+  <div class="separator"></div><div class="row">${btn('shutdown',L("退出本机服务","Stop service"),'stop','danger')}<small class="muted">${L('群舟','Qunzhou')} 1.0.0</small></div>
+  <p class="muted">${L('本地更新 · 退出服务后，从新版安装包运行 install-zh.cmd。','Offline update · Stop the service and run install-en.cmd from the new package.')}</p>
+  <p class="muted" id="credits"><small>${L('群舟 · © 2026 Qunzhou Contributors · 社区许可 1.0','Qunzhou · © 2026 Qunzhou Contributors · Community License 1.0')}</small></p>
   </div>`
 }
 function render(){
   const serial=++renderSerial
-  const body=({detail,add:addProject,new:editor,links,inbox:inboxPage})[route.name] || list
+  const body=({packs:()=>archiveView(data,route.id),usage:()=>usageView(data,route.id,inventory),history:()=>historyPage(batch()),recovery:()=>recovery(data),detail,add:addProject,new:editor,links,inbox:inboxPage})[route.name] || list
   $('#app').innerHTML=rail()+`<main>${top()}<div class="canvas">${data.paused?L("<div class=\"warning\">已暂停派发。正在执行的任务会继续运行。</div>","<div class=\"warning\">Queue paused. Running tasks will finish.</div>"):''}${body()}</div></main>`
   if(planning&&route.name==='new')for(const field of $$('.formlayout input,.formlayout select,.formlayout textarea'))field.disabled=true
   if(route.name==='detail')updateEdits(batch(),true)
+  if($('#packPanel'))void loadPacks($('#packPanel'),data)
+  if($('#timeline'))void timeline(batch(),$('#timeline'))
   if($('#filter'))applyFilter()
   if($('[data-screen]'))void renderScreens(batch())
   if($('#pairDiff'))void loadComparison(batch(),pair,$('#pairDiff'))
@@ -289,10 +361,14 @@ function refreshSelection(){
     })
   }
 }
+const editingBudget=()=>route.name==='usage'&&($('#dailyLimit')?.dataset.dirty||['usageProject','dailyLimit'].includes(document.activeElement?.id))
 async function load(force=false){
-  const res=await api('view',{tick:force?undefined:data?.tick})
-  if(!force && busy)return false
+  const screen=route
+  const res=await api('view',{tick:force?undefined:data?.tick,day:data?.day})
+  // A poll can finish after typing starts. Keep the form and its original revision together.
+  if(!force && (busy||route!==screen||editingBudget()))return false
   if(data && !force && res.tick<data.tick)return false
+  checkPairCard(res.links.phone)
   if(!res.batches) {
     const changed=JSON.stringify(res.links)!==JSON.stringify(data.links)
     data.links=res.links
@@ -329,10 +405,22 @@ async function mutate(op,x={}){
     await load(true)
     return result
   }catch(error){
-    if(op!=='start'||error instanceof UiError)throw error
+    if(!['start','plan'].includes(op)||error instanceof UiError)throw error
     // A lost response might follow a successful dispatch. Only look up the receipt.
-    const receipt=await api('receipt',x)
-    if(!receipt.id)throw error
+    let receipt
+    try{receipt=await api('receipt',x)}
+    catch(err){
+      if(err instanceof UiError)throw err
+      const offline=new UiError(L('连接中断。恢复后请先核对恢复中心和任务台。','Disconnected. Check Recovery and Tasks when back online.'))
+      offline.uncertain=true
+      throw offline
+    }
+    if(receipt.key){
+      await load(true)
+      go('recovery')
+      throw new UiError(L('已受理，请在恢复中心查看进度。','Received. Check progress in Recovery.'))
+    }
+    if(!receipt.id)throw new UiError(L('未找到回执，请先核对恢复中心和任务台。','No receipt found. Check Recovery and Tasks first.'))
     await load(true)
     return receipt
   }
@@ -347,7 +435,7 @@ function saveBlob(text,name){
   a.download=name;a.click()
   setTimeout(()=>URL.revokeObjectURL(a.href),15000)
 }
-function summary(b){
+function summary(b,historical=false){
   const c=b.candidate
   const quote=v=>String(v).replaceAll(/[\r\n]/g,' ').replaceAll(/[\u0060<>\[\]]/g,'')
   const rows=['# '+quote(b.goal),'',L("## 版本","## Revision"),'',L("- 基线 `","- Base `")+b.head+'\u0060',L("- 候选 `","- Candidate `")+c.rev.sha+'\u0060',
@@ -357,7 +445,8 @@ function summary(b){
       return '- '+quote(t.text)+' · '+engines[t.engine]+' · '+reportText(t.report)+(t.after.length?L(" · 包含前序 "," · includes ")+t.after.map(j=>j+1).join(en?', ':'、'):'')
     }), ...reviewReport(c), ...acceptanceReport(b,quote), '', L("## 文件","## Files"),'',...c.rev.files.map(f=>'- \u0060'+quote(f.path)+'\u0060  +'+f.add+' −'+f.del),'',
     L("## 人工复核","## Review checklist"),'',L("- [ ] 已核对行为和测试范围","- [ ] Verify behavior and test coverage"),L("- [ ] 已检查隐私、授权和敏感配置","- [ ] Check privacy, permissions and sensitive configuration"),L("- [ ] 已确认目标分支及回退方式","- [ ] Confirm the target branch and recovery plan"),'']
-  saveBlob(rows.join('\n'),'qunzhou-'+c.rev.sha.slice(0,10)+'.md')
+  if(historical)rows.unshift(L('# 历史交付单 · 非当前记录','# Historical report · Not current')+' · '+new Date(b.at).toISOString(),'')
+  saveBlob(rows.join('\n'),(historical?'qunzhou-history-':'qunzhou-')+c.rev.sha.slice(0,10)+'.md')
 }
 function download(){
   const b=batch(), t=pickTask(b)
@@ -370,6 +459,74 @@ async function act(el,event){
   const b=batch(), d=draft, ctx={id:b?.id,index:focus}
   collect()
   guardEdits(b,op)
+  if(op.startsWith('pack')){
+    const changed=await packAction(op,el,mutate)
+    if(changed){inventory=undefined;if(route.name==='packs')render()}
+    return
+  }
+  if(op==='refreshUsage'){await load(true);return render()}
+  if(op==='pilot'){
+    if(!confirm(L('新建独立的本地结算仓库，每日上限 3 次。此步不会启动工具。继续？','Create a separate local checkout repository with a daily limit of 3? No tools will run now.')))return
+    const r=await mutate('pilot',{confirm:true})
+    inventory=undefined
+    return go('new/'+r.id+'/pilot')
+  }
+  if(op==='saveBudget'){
+    const field=$('#dailyLimit'),value=field.value.trim(),limit=value===''?null:Number(value)
+    requireValue(field.validity.valid&&(limit===null||Number.isInteger(limit)),L('请输入 0 到 10000 的整数，或留空。','Enter an integer from 0 to 10000 or leave blank.'))
+    if(!confirm(project(id).name+' · '+(limit===null?L('取消每日上限？','Remove the daily limit?'):L('确认每日启动上限为 ','Set the daily launch limit to ')+limit+'?')))return
+    await mutate('budget',{project:id,limit,key,confirm:true})
+    render();return notify(L('上限已更新。','Budget updated.'))
+  }
+  if(op==='scanStorage'){
+    const selected=project($('#usageProject').value)
+    el.textContent=L('统计中…','Scanning…')
+    try{
+      inventory=await api('inventory')
+      if(route.name==='usage'&&selected?.id===$('#usageProject')?.value&&$('#usageInventory'))
+        $('#usageInventory').innerHTML=space(inventory,selected,data.batches)
+    }finally{el.textContent=L('统计空间','Scan storage')}
+    return
+  }
+  if(op==='routeTools'){
+    requireValue(d.goal.trim()&&d.project,L('请读取项目并填写任务目标。','Load a project and enter a goal.'))
+    const input=()=>({project:d.project,head:d.head,items:d.lead||!d.items.length?[d.goal]:d.items.map(t=>t.text),
+      command:d.lead?{max:d.max,repair:d.repair,cross:d.cross,confirm:true}:undefined})
+    const request=input()
+    const result=await api('recommend',request)
+    if(route.name!=='new'||d!==draft)return
+    collect()
+    requireValue(JSON.stringify(request)===JSON.stringify(input()),L('内容有变化，请重新分配。','The form changed. Request new suggestions.'))
+    if(!d.lead&&d.items.length)d.items.forEach((t,i)=>{t.engine=result.choices[i].engine})
+    else d.engine=result.choices[0].engine
+    delete d.preflight;d.advice=result.choices;d.confirm=false
+    render();return notify(L('已填写建议，请核对工具后再授权。','Suggestions applied. Review tools before granting access.'))
+  }
+  if(op==='recover'){
+    const group=data.batches.find(item=>item.id===id)
+    const issue=group?.diagnoses?.find(item=>item.index===+i)
+    if(!issue?.eligible||!confirm(recoveryPrompt(group,issue)))return
+    const task=group.tasks[+i]
+    await mutate('recover',{id,index:+i,changeKey:group.changeKey,attempt:task.attempt,
+      engine:task.engine,kind:issue.kind,next:issue.next,launches:issue.launches,confirm:true})
+    return go('detail/'+id+'/'+i)
+  }
+  if(op==='refreshLog'){await load(true);return render()}
+  if(op==='openPlan'){
+    const saved=await api(op,{key})
+    if(route.name!=='recovery')return
+    restoredDraft=saved
+    return go('new/'+saved.project+'/resume')
+  }
+  if(op==='historyPage')return timeline(b,$('#timeline'),+i)
+  if(['version','versionDiff','versionCompare'].includes(op))return inspectVersion(b,el,op,key)
+  if(op==='historyReport')return summary(await api('version',{id:b.id,entry:key}),true)
+  if(op==='restore'){
+    const sha=el.dataset.sha
+    if(!confirm(sha.slice(0,8)+' · '+modeNames[b.test]+'\n'+L('信任此版本并恢复到新组？按原设置运行测试，验收须重做。原任务和分支保留。','Trust this version and restore it into a new group? Tests use the original settings. Verify acceptance again. The original group and branch stay intact.')))return
+    const result=await mutate('restore',{id:b.id,entry:key,sha,changeKey:b.changeKey,confirm:true,trust:true})
+    return go('detail/'+result.id)
+  }
   if(op==='findEdit'){
     pair=null;focus='candidate';attempt=undefined;tab='proof';render()
     return $('.pendingRow select')?.focus()
@@ -380,7 +537,7 @@ async function act(el,event){
   }
   if((op==='retry'||op==='integrate'||op==='feedback'&&b.scenario&&b.scenario!=='recovery')&&
     (b.candidate?.preview||Object.keys(b.candidate?.evidence||{}).length||b.candidate?.followId)&&
-    !confirm(L('此操作会替换当前候选并清除它的验收记录与返工关联。继续？','This replaces the candidate and clears its acceptance records and revision link. Continue?')))return
+    !confirm(L('当前候选和验收会保留在版本历史。新候选需重新验收，并解除原返工关联。继续？','Save the current candidate and checks in history, reset acceptance and unlink the revision?')))return
   if(op==='extract'){
     const lines=d.goal.split(/[\r\n。！？]+/).map(t=>t.trim()).filter(Boolean)
     requireValue(lines.length&&lines.length<=12&&lines.every(v=>v.length<=240),L('请分行填写最多 12 条验收条件，每条不超过 240 字。','Use up to 12 lines, 240 characters each.'))
@@ -407,7 +564,8 @@ async function act(el,event){
     requireValue(type!=='clear'||b.candidate.evidence?.[i],L('请选择验收结论。','Select an outcome.'))
     requireValue(type==='clear'||note,L('请填写可核实的验收说明。','Enter a test name or observation.'))
     if(type==='clear'&&!confirm(L('清除这条验收记录？','Clear this check?')))return
-    const keep=$$('#pagePath,#selector,#visualNote').map(el=>[el.id,el.value])
+    const keep=$$('#pagePath,#selector,#visualNote,.interactionForm input,.interactionForm select').map(el=>[el.id,el.type==='checkbox'?el.checked:el.value])
+    const open=$('.interactionForm')?.open,reload=$('#flowReload')?.checked
     const submitted={type,note:$('#enote'+i).value}
     try{
       const result=await mutate(op,{...identity(b),index:+i,type,note,confirm:true})
@@ -418,20 +576,28 @@ async function act(el,event){
     }
     if(batch()?.id===b.id&&tab==='proof'){
       render()
-      for(const [id,value] of keep){const el=$('#'+id);if(el)el.value=value}
+      if($('.interactionForm')){$('.interactionForm').open=open;$('#flowReload').checked=reload}
+      for(const [id,value] of keep){const el=$('#'+id);if(el)el[el.type==='checkbox'?'checked':'value']=value}
+      if($('#flowCount'))showSteps()
       $('.panelbody').scrollTop=top
     }
     notify(L('已保存当前版本的验收记录。','Saved for this revision.'))
     return
   }
-  if(op==='preview'){
-    if(!confirm(L('在隔离浏览器中对比两版静态页面，截图仅保存在本机。原有页面验收将失效。继续？','Compare static pages in an isolated browser? Images stay local and prior screenshot evidence will expire.')))return
+  if(op==='twoSteps')return twoSteps()
+  if(op==='preview'||op==='runInteraction'){
+    const label=el.textContent
+    let interaction
+    if(op==='runInteraction'){
+      interaction=steps()
+      if(!confirm(L('信任两个提交的网页脚本？将在隔离浏览器运行，限制外部访问。结果和截图保存在本机，替换之前的页面证据。','Trust page scripts in both commits? They run in isolated browser sessions with external access restricted. Results and images stay local and replace earlier page evidence.')))return
+    }else if(!confirm(L('在隔离浏览器中对比两版静态页面，截图仅保存在本机。原有页面验收将失效。继续？','Compare static pages in an isolated browser? Images stay local and prior screenshot evidence will expire.')))return
     el.textContent=L('正在生成…','Capturing…')
-    try{await mutate(op,{...identity(b),path:$('#pagePath').value.trim(),selector:$('#selector').value.trim(),confirm:true})}
-    finally{el.textContent=L('生成对比','Compare pages')}
+    try{await mutate('preview',{...identity(b),interaction,path:$('#pagePath').value.trim(),selector:$('#selector').value.trim(),confirm:true})}
+    finally{el.textContent=label}
     if(batch()?.id!==b.id||tab!=='proof')return
     render()
-    return $('.previews')?.scrollIntoView({block:'nearest'})
+    return ($('.flowResult')||$('.previews'))?.scrollIntoView({block:'nearest'})
   }
   if(op==='markScreen')return markScreen(b,el,event)
   if(op==='reviseProof'){
@@ -462,7 +628,7 @@ async function act(el,event){
     requireValue(d.project&&d.goal.trim(),L('请读取项目并填写任务目标。','Load a project and enter a goal.'))
     requireValue(d.confirm,L('请确认项目可信和订阅用量。','Confirm project trust and subscription use.'))
     if(!confirm(question(d)))return
-    planning=true;planningProject=d.project;render()
+    planning=true;planningProject=d.project;planNonce=d.nonce;render()
     try{
       const r=await mutate('start',{project:d.project,head:d.head,goal:d.goal,engine:d.engine,
         nonce:d.nonce,limit:d.limit,test:'node',draft:d.draft,confirm:true,
@@ -533,6 +699,8 @@ async function act(el,event){
       render()
       throw new UiError(L('记录有更新，请核对后重新导出。','Records changed. Review the update before exporting.'))
     }
+    await api('saveReport',{...identity(fresh),changeKey:fresh.changeKey,remoteAt:fresh.candidate.remote?.at,offline:fresh.candidate.remote?.offline})
+    guardEdits(b,op)
     return summary(fresh)
   }
   if(op==='line'){
@@ -543,7 +711,12 @@ async function act(el,event){
     await api('shutdown',{confirm:true});stopped=true
     $('#app').innerHTML=L("<div class=\"placeholder\">群舟已退出，可关闭此页。</div>","<div class=\"placeholder\">Qunzhou stopped. You can close this page.</div>");return
   }
-  if(op==='stopPlan')return await api('stopPlan',{project:planningProject||d.project})
+  if(op==='stopPlan'){
+    if(key&&!confirm(L('停止这次规划？已启动的工具可能产生用量。','Stop this plan? A tool may have already used your subscription.')))return
+    await api('stopPlan',key?{project:id,key}:{project:planningProject,nonce:planNonce})
+    if(route.name==='recovery'){await load(true);render()}
+    return
+  }
   if(['list','links'].includes(op))return go(op)
   if(op==='menu') {menu=!menu;return render()}
   if(op==='new')return go('new/'+(route.name==='project'?route.id:b?.project||''))
@@ -564,6 +737,7 @@ async function act(el,event){
       head:d.head,limit:d.limit,test:d.test,confirm:true,trust:d.trust,auto:d.auto,nonce:d.nonce})
     return go('detail/'+r.id)
   }
+  if(['more','remove','compare','lines','aiPlan','manual','leadMode','branches'].includes(op))delete d.advice
   if(op==='more'){
     requireValue(d.items.length<8,L("每批最多 8 项。","Up to 8 tasks per group."))
     d.items.push({text:d.items.length?'':d.goal,engine:d.engine,after:[]});render()
@@ -589,15 +763,19 @@ async function act(el,event){
     requireValue(d.project,L("请先读取一个本地项目。","Load a local project first."))
     requireValue(d.confirm,L("请确认项目可信和订阅用量。","Confirm project trust and subscription use."))
     if(op==='aiPlan'){
-      planning=true;planningProject=d.project;render()
+      planning=true;planningProject=d.project;planNonce=d.planNonce??=crypto.randomUUID();render()
       try{
         const initial=d.goal
-        const r=await api('plan',{criteria:d.criteria,goal:d.goal,project:d.project,head:d.head,engine:d.engine,confirm:true})
+        const r=await mutate('plan',{nonce:planNonce,draft:d.draft,criteria:d.criteria,goal:d.goal,project:d.project,head:d.head,engine:d.engine,confirm:true})
+        delete d.planNonce
         if(route.name==='new' && d===draft){
           collect()
           requireValue(d.goal===initial,L("目标已变化，请重新拆分。","The goal changed. Generate the plan again."))
-          d.items=r.items;d.head=r.head;notify(L("拆分完成，请核对后派发。","Plan ready. Review before running."))
+          d.items=r.items;d.head=r.head;d.nonce=r.nonce;notify(L("拆分完成，请核对后派发。","Plan ready. Review before running."))
         }
+      }catch(error){
+        if(error instanceof UiError&&!error.uncertain)delete d.planNonce
+        throw error
       }finally{planning=false;if(d===draft&&route.name==='new')render()}
       return
     }
@@ -656,14 +834,30 @@ async function act(el,event){
     if(!confirm(L("将此草稿移出本地收件箱？","Remove this draft from the local inbox?")))return
     await mutate('dismiss',{id})
   }
+  if(op==='usb'||op==='usbCleanup'){
+    const target=$('#remoteProject').value
+    if(op==='usb'&&!confirm(project(target).name+'\n'+L('在已授权的 USB 手机上打开此项目？可查看任务与差异、发送草稿和意见，有效 1 小时。','Open this project on the authorized USB phone? View tasks and diffs, send drafts and notes for one hour.')))return
+    try{
+      await mutate(op,{project:target,previous:null,confirm:true})
+      render()
+      return notify(op==='usb'?L('已请求打开手机浏览器，请查看手机。','Browser requested. Check the phone.'):L('已清理本次转发。','Forwarding cleared.'))
+    }catch(e){await load(true);render();throw e}
+  }
   if(['pair','grant','unlink','lock'].includes(op)){
     const direct=$('#direct').checked
     const control=op==='pair'&&$('#phoneControl').checked
+    const revise=op==='pair'&&$('#phoneRevise').checked
     if((op==='pair'&&data.links.phone)||control||direct&&['pair','grant'].includes(op)){
-      if(!confirm(op==='pair'?L("生成新链接会撤销已有手机授权。","A new link revokes any previous pairing.")+'\n'+project($('#remoteProject').value).name+' · '+(control?L('可暂停、继续和停止','Pause, resume and stop'):L('仅审查','Review access'))+(direct?L(' · 可直发 5 次',' · 5 direct runs'):''):L("确认授权指定 Slack 成员直接派发？","Allow the specified Slack member to run tasks directly?")))return
+      if(!confirm(op==='pair'?L("生成新链接会撤销已有手机授权。","A new link revokes any previous pairing.")+'\n'+project($('#remoteProject').value).name+' · '+(control?L('可暂停、继续和停止','Pause, resume and stop'):L('仅审查','Review access'))+(revise?L(' · 允许失败单项返工，计入直发',' · Single failed task retries count as direct runs'):'')+(direct?L(' · 可直发 5 次',' · 5 direct runs'):''):L("确认授权指定 Slack 成员直接派发？","Allow the specified Slack member to run tasks directly?")))return
     }
-    const result=await mutate(op,{direct,control,project:$('#remoteProject').value,engine:$('#remoteEngine').value||'codex',confirm:true})
-    pairURL=result.link||''
+    let result
+    try{result=await mutate(op,{direct,control,revise,previous:data.links.phone?.ref??null,project:$('#remoteProject').value,engine:$('#remoteEngine').value||'codex',confirm:true})}
+    catch(e){if(op==='unlink'){clearPairCard();await load(true);render()}throw e}
+    if(op==='pair'){
+      pairCard=result
+      requestAnimationFrame(()=>$('#pairCard')?.scrollIntoView({block:'nearest'}))
+    }
+    if(op==='unlink')clearPairCard()
   }
   render()
 }
@@ -673,16 +867,24 @@ document.addEventListener('click',async e=>{
   if(el.dataset.do==='stopPlan'){try{await act(el)}catch(e){notify(e instanceof UiError?e.message:L("请检查服务状态。","Check the local service."),true)}return}
   busy=true;el.disabled=true
   try{await act(el,e)}catch(error){notify(error instanceof UiError?error.message:L("操作未完成，请刷新检查任务状态。","Could not finish. Refresh to check the task status."),true)}
-  finally{busy=false;if(el.isConnected)el.disabled=false}
+  finally{busy=false;if(el.isConnected){el.disabled=false;if(el.id==='packPreview'){const n=$$('[name=group]:checked').length;el.disabled=!n||n>50}}}
 })
 document.addEventListener('change',e=>{
   const el=e.target
   if(route.name==='detail')recordEdit(batch(),el)
+  if(el.id==='flowCount')return showSteps()
+  if(el.id==='packProject')return go('packs/'+el.value)
+  if(el.id==='usageProject')return go('usage/'+el.value)
   if(el.id==='actionProject')return go('actions/'+el.value)
+  if(el.id==='direct'||el.id==='phoneControl'){
+    const field=$('#phoneRevise')
+    field.disabled=!$('#direct').checked||!$('#phoneControl').checked
+    if(field.disabled)field.checked=false
+  }
   if(el.id==='remoteProject'||el.id==='remoteEngine'){
     connectionProject=$('#remoteProject').value
     connectionEngine=$('#remoteEngine').value
-    $('#direct').checked=false;$('#phoneControl').checked=false
+    $('#direct').checked=false;$('#phoneControl').checked=false;$('#phoneRevise').checked=false;$('#phoneRevise').disabled=true
     return
   }
   if(el.matches('[data-side]')){
@@ -700,6 +902,11 @@ document.addEventListener('change',e=>{
   }
   if(el.matches('[data-choose]'))updateEdits(batch())
   if(el.id==='version'){attempt=+el.value;tab='diff';render()}
+  if(route.name==='new'&&(el.matches('[data-engine]')||['project','engine','leadMax','leadFix','leadReview'].includes(el.id))){
+    delete draft.advice
+    $('.routeAdvice p')?.remove()
+    if($('#confirm'))$('#confirm').checked=false
+  }
   if(route.name==='new'&&draft.lead&&['leadMax','leadFix','leadReview','engine','limit'].includes(el.id)){
     collect();draft.confirm=false
     if(el.id==='engine'){delete draft.preflight;draft.cross=false}
@@ -720,6 +927,11 @@ function applyFilter(){
 }
 document.addEventListener('input',e=>{
   if(route.name==='detail')recordEdit(batch(),e.target)
+  if(e.target.id==='dailyLimit')e.target.dataset.dirty='1'
+  if(route.name==='new'&&e.target.matches('#goal,[data-text]')){
+    delete draft.advice
+    $('.routeAdvice p')?.remove()
+  }
   if(e.target.id!=='filter')return
   query=e.target.value;applyFilter()
 })
@@ -727,9 +939,17 @@ window.addEventListener('hashchange',()=>{if(data&&!stopped)setRoute()})
 async function poll(){
   if(stopped)return
   try{
-    if(!busy&&!document.hidden){
+    if(planning&&route.name==='recovery'&&!document.hidden){
+      await load(true)
+      if(route.name==='recovery')render()
+    }else if(!busy&&!document.hidden){
       if(!data){await load(true);setRoute()}
-      else if(route.name!=='new' && route.name!=='add' && !$('#note') && (!$('.checks')||batch()?.busy) && !$('#fixNote')?.value && !$('#direct')?.checked && !$('#phoneControl')?.checked && document.activeElement?.id!=='filter'){
+      else if(pairCard&&route.name==='links'&&($('#direct')?.checked||$('#phoneControl')?.checked)){
+        // Keep edited permission boxes intact while retiring stale codes.
+        const current=await api('view',{tick:data.tick})
+        if(!busy)checkPairCard(current.links.phone)
+      }
+      else if(!editingBudget()&&route.name!=='packs'&&route.name!=='history'&&route.name!=='new' && route.name!=='add' && !$('#note') && (!$('.checks')||batch()?.busy) && !$('#fixNote')?.value && !$('#direct')?.checked && !$('#phoneControl')?.checked && document.activeElement?.id!=='filter'){
         const prev=data.tick,changed=await load()
         if(changed&&!busy){
           if(route.name==='links' && prev===data.tick && $('#direct')?.checked)return
@@ -743,5 +963,5 @@ async function poll(){
     else $('#app').textContent=L("本机服务暂不可用，正在重连…","Service unavailable. Reconnecting…")
   }finally{setTimeout(poll,batchSafe()?950:3500)}
 }
-function batchSafe(){return data?.batches.some(b=>b.busy)}
+function batchSafe(){return planning||data?.recovery?.some(p=>p.status==='planning')||data?.batches.some(b=>b.busy)}
 void poll()

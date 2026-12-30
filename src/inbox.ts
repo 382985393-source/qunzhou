@@ -1,14 +1,16 @@
 import { feishu,pullDrafts } from './connectors.ts'
 import { createHash, randomBytes } from 'node:crypto'
 import { check, input } from './process.ts'
-import { sensitive } from './git.ts'
-import { id } from './store.ts'
-import { flow, busy } from './flow.ts'
+import { usage } from './meter.ts'
+import { acceptanceDone } from './decisions.ts'
+import { inspect,sensitive } from './git.ts'
+import { id,type Batch } from './store.ts'
+import { flow, busy, retryBarrier } from './flow.ts'
 import type { Workbench } from './workbench.ts'
 
 const token=()=>randomBytes(32).toString('base64url')
 const ttl=60*60*1000
-type Access = { key:string, head:string, project:string, engine:'codex'|'claude', until:number, remaining:number, control?:boolean }
+type Access = { key:string, head:string, project:string, engine:'codex'|'claude', until:number, remaining:number, control?:boolean,revise?:boolean }
 type SlackOptions = { team:string, channel:string, user:string, credential:string }
 
 export function slackConfig(env=process.env):SlackOptions|undefined {
@@ -29,18 +31,24 @@ export class Inbox {
   inFlight=new Map<string,{text:string,result:Promise<{id:string}>}>()
   slack='off'
   grant?:Access
-  pairing?:Access & {code:string,expire:number}
-  paired?:Access & {session:string}
+  pairing?:Access & {code:string,expire:number,ref:string}
+  paired?:Access & {session:string,ref:string,lastView?:number,waiting?:number}
   constructor(w:Workbench){this.w=w}
   summary(){
     const now=Date.now()
     return {slack:this.slack,feishu:this.w.state.projects.find(p=>feishu(p))?.id,
       grant:this.grant && this.grant.until>now?{project:this.grant.project,engine:this.grant.engine,remaining:this.grant.remaining,until:this.grant.until}:undefined,
       phone:this.paired && this.paired.until>now?
-        {project:this.paired.project,until:this.paired.until,remaining:this.paired.remaining,control:!!this.paired.control}:
-        this.pairing && this.pairing.expire>now?{pending:true,until:this.pairing.expire}:null}
+        {project:this.paired.project,ref:this.paired.ref,until:this.paired.until,remaining:this.paired.remaining,
+          contact:!this.paired.lastView?'waiting':now-this.paired.lastView<30000?'recent':'quiet',control:!!this.paired.control,revise:!!this.paired.revise}:
+        this.pairing && this.pairing.expire>now?{pending:true,until:this.pairing.expire,ref:this.pairing.ref,
+          project:this.pairing.project,engine:this.pairing.engine,remaining:this.pairing.remaining,
+          control:this.pairing.control,revise:this.pairing.revise}:null}
   }
   configure(which:string,x:any){
+    if(['pair','unlink'].includes(which)&&Object.hasOwn(x,'previous')){
+      check(x.previous===(this.summary().phone?.ref??null),'配对已变化，请刷新后核对。')
+    }
     if(which==='unlink'){this.paired=undefined;this.pairing=undefined;return {}}
     if(which==='lock'){this.grant=undefined;return {}}
     const p=this.w.project(x.project)
@@ -54,33 +62,48 @@ export class Inbox {
       return {}
     }
     check(which==='pair','无效操作。')
-    const control=x.control===true
+    const control=x.control===true,revise=x.revise===true
+    check(!revise||control&&direct&&x.confirm===true,'请单独授权手机返工，并启用直发和控制。')
     check(!control||x.confirm===true,'请确认手机控制权限。')
     this.paired=undefined
-    this.pairing={...access,control,code:token(),expire:Date.now()+300_000}
-    return {code:this.pairing.code}
+    this.pairing={...access,control,revise,ref:id(),code:token(),expire:Date.now()+300_000}
+    return {code:this.pairing.code,ref:this.pairing.ref}
   }
   exchange(code:string) {
     check(this.pairing && this.pairing.expire>Date.now() && this.pairing.code===code,'配对链接已过期或已使用。')
-    const {key,head,project,engine,remaining,control}=this.pairing
+    const {key,head,project,engine,remaining,control,revise,ref}=this.pairing
     this.pairing=undefined
-    this.paired={key,head,project,engine,remaining,control,session:token(),until:Date.now()+ttl}
+    this.paired={key,head,project,engine,remaining,control,revise,ref,session:token(),until:Date.now()+ttl}
     return {session:this.paired.session}
+  }
+  private retryable(a:Access,b:Batch,index:number){
+    const t=b.tasks[index]
+    return a.revise&&a.control&&a.remaining>0&&b.project===a.project&&b.test==='node'&&
+      b.head===a.head&&this.w.project(a.project).head===a.head&&!b.scenario&&!b.candidate&&!b.archived&&
+      !busy(b)&&t?.stage==='failed'&&t.engine===a.engine&&!retryBarrier(b,index)&&!!b.controlKey
   }
   async mobile(name:string,x:any,key:string){
     const a=this.paired
     check(a && a.until>Date.now() && key===a.session,'手机授权已失效。')
     const project=this.w.project(a.project)
     if(name==='view') {
-      return {name:project.name,lab:project.lab,engine:a.engine,until:a.until,remaining:a.remaining,control:!!a.control,
+      a.lastView=Date.now()
+      const {today,remaining}=usage(this.w.state,project.id)
+      return {meter:{runs:today.runs,remaining},revise:!!a.revise,name:project.name,lab:project.lab,engine:a.engine,until:a.until,remaining:a.remaining,control:!!a.control,
         drafts:this.w.state.drafts.filter(d=>d.project===project.id&&d.pair===a.key&&d.text.startsWith('[手机] ')).map(d=>({text:d.text,lead:!!d.lead})),
         batches:this.w.state.batches.filter(b=>b.project===project.id && !b.archived).slice(0,20).map(b=>({
-          id:b.id,goal:b.goal,created:b.created,scenario:b.scenario,state:flow(b).state,
+          id:b.id,goal:b.goal,created:b.created,scenario:b.scenario,state:flow(b).state,active:busy(b),
           merged:b.candidate?.rev?.sha,fromPhone:!!b.originDraft,held:!!b.held,controlKey:a.control&&busy(b)&&!b.candidate?.creating?b.controlKey:undefined,
           review:b.candidate?.review?{status:b.candidate.review.status,count:b.candidate.review.findings.length,
             accepted:!!b.candidate.review.accepted}:undefined,
           retest:b.candidate?.report?.status,
-          tasks:b.tasks.map(t=>({text:t.text,stage:t.stage,engine:t.engine,rev:t.rev,report:t.report,notes:t.notes,
+          acceptance:b.candidate&&!acceptanceDone(b)?'pending':undefined,
+          rejected:Object.values(b.candidate?.evidence||{}).some(e=>e.type==='fail')||
+            !!b.candidate?.preview?.frames.some((f,i)=>i%2&&f.outcome&&f.outcome!=='pass'),
+          tasks:b.tasks.map((t,i)=>({
+            reviseKey:remaining!==0&&this.retryable(a,b,i)?b.controlKey:undefined,attempt:t.attempt,text:t.text,stage:t.stage,engine:t.engine,rev:t.rev?{sha:t.rev.sha,plus:t.rev.plus,minus:t.rev.minus}:undefined,
+            report:t.report?{status:t.report.status,count:t.report.count,reason:t.report.reason}:undefined,
+            notes:t.notes,
             needs:t.after.filter(n=>b.tasks[n].stage!=='ready')})),
           delivered:!!b.candidate?.branch
         }))}
@@ -97,12 +120,35 @@ export class Inbox {
     }
     const b=this.w.batch(x.id)
     check(b.project===project.id && !b.archived,'当前项目不可用。')
+    if(name==='revise'){
+      const invalid='手机返工授权或任务版本已变化，请刷新后核对。'
+      const checkRequest=()=>a===this.paired&&a.until>Date.now()&&x.confirm===true&&Number.isInteger(x.index)&&
+        this.w.batch(x.id)===b&&this.retryable(a,b,x.index)&&x.reviseKey===b.controlKey&&
+        b.tasks[x.index].attempt===x.attempt
+      const pending='mobile-revise-'+b.id
+      check(checkRequest()&&!this.w.pending.has(pending),invalid)
+      this.w.pending.add(pending)
+      try{
+        const current=await inspect(project.root)
+        check(checkRequest()&&current.head===a.head,invalid)
+        // Freeze the engine, base and scope on the desktop. Never accept
+        // downstream work, changes to the candidate or an engine from mobile.
+        a.remaining--
+        try{
+          this.w.retry({id:b.id,index:x.index,attempt:x.attempt,engine:a.engine,confirm:true})
+        }catch(e){if(this.w.batch(b.id).tasks[x.index].attempt===x.attempt)a.remaining++;throw e}
+        return {accepted:true}
+      }finally{this.w.pending.delete(pending)}
+    }
     if(name==='control'){
       check(a.control&&x.confirm===true,'请确认手机控制权限。')
       return this.w.control({id:b.id,intent:x.intent,controlKey:x.controlKey})
     }
     check(name==='note'||name==='diff','手机端不支持此操作。')
-    return await this.w.action(name,x)
+    const value=await this.w.action(name,x)
+    // A large diff may still be loading when the desktop revokes this session.
+    if(name==='diff')check(this.paired===a&&a.until>Date.now(),'手机授权已失效。')
+    return value
   }
   async direct(a:Access,text:string,request:string,draft?:string){
     const valid=()=>a.until>Date.now()&&(a===this.paired||a===this.grant)
