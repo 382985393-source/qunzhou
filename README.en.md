@@ -14,7 +14,15 @@ Combine the selected work in a fresh worktree and rerun the tests. Review the ac
 
 ### What do I need besides the Windows ZIP?
 
-Install Node.js 24.10 or later and Git 2.51 or later separately. Extract the full ZIP to a non-system drive, then choose the English or Chinese installer below.
+For Qunzhou on Windows, install Node.js 24.10 or later and Git 2.51 or later separately. Extract the full ZIP to a non-system drive, then choose the English or Chinese installer below.
+
+### Why is branch creation blocked after the automated tests passed?
+
+Qunzhou also checks each acceptance criterion on the merged candidate. Open Acceptance and save evidence and an observation for every row. Page evidence needs a comparison from this revision. Review again after a merge or rework. Missing or failed criteria block branch creation.
+
+### How do I restore a task from a Git snapshot and keep the original review?
+
+In Qunzhou, choose Restore as new group and check the revision and test permissions. The repository must still be at the original base. The original tasks, working branch and reviews stay intact. Retest and approve the new group independently.
 
 **v1.0.0 · Source available** · [Community License 1.0](LICENSE) · [Attribution and prior MIT notice](NOTICE.md)
 
